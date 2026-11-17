@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Bot, Save } from 'lucide-react';
+import { Bot, Save, Sparkles, RotateCcw } from 'lucide-react';
 
 export default function SdrAiTraining() {
   const [apiConfig, setApiConfig] = useState({ 
@@ -11,6 +11,7 @@ export default function SdrAiTraining() {
     aiTrainingPrompt: '' 
   });
   const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [isLoadingDefault, setIsLoadingDefault] = useState(false);
 
   useEffect(() => {
     const token = localStorage.getItem('sdr_jwt_token');
@@ -21,6 +22,28 @@ export default function SdrAiTraining() {
       .then(setApiConfig)
       .catch(() => {});
   }, []);
+
+  const handleLoadDefaultPrompt = async () => {
+    if (apiConfig.aiTrainingPrompt && apiConfig.aiTrainingPrompt.trim() !== '') {
+      if (!window.confirm('Isso irá carregar o Prompt Mestre completo do Manual SDR B2B 2026. Deseja continuar?')) {
+        return;
+      }
+    }
+    setIsLoadingDefault(true);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      const res = await fetch('/api/config/default-prompt', {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
+      const data = await res.json();
+      if (data.defaultPrompt) {
+        setApiConfig(prev => ({ ...prev, aiTrainingPrompt: data.defaultPrompt }));
+      }
+    } catch(e) {
+      alert('Erro ao carregar prompt padrão.');
+    }
+    setIsLoadingDefault(false);
+  };
 
   const handleSaveConfig = async () => {
     setIsSavingConfig(true);
@@ -69,7 +92,18 @@ export default function SdrAiTraining() {
       
       <div className="space-y-5">
         <div>
-          <label className="block text-sm font-bold text-gray-300 mb-2">Treinamento Personalizado (System Prompt)</label>
+          <div className="flex items-center justify-between mb-2">
+            <label className="block text-sm font-bold text-gray-300">Treinamento Personalizado (System Prompt)</label>
+            <button
+              type="button"
+              onClick={handleLoadDefaultPrompt}
+              disabled={isLoadingDefault}
+              className="flex items-center gap-1.5 text-xs text-purple-400 hover:text-purple-300 font-bold bg-purple-500/10 hover:bg-purple-500/20 border border-purple-500/20 px-3 py-1.5 rounded-lg transition-colors"
+            >
+              <Sparkles size={14} className="text-amber-400" />
+              {isLoadingDefault ? 'Carregando...' : 'Carregar Prompt Mestre (Manual SDR 2026)'}
+            </button>
+          </div>
           <textarea 
             className="w-full bg-black/40 border border-white/10 rounded-xl p-4 text-sm text-white focus:border-purple-500 focus:outline-none min-h-[400px] font-mono leading-relaxed"
             value={apiConfig.aiTrainingPrompt || ''}

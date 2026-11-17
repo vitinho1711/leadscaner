@@ -8,6 +8,8 @@ import LeadScannerSettings from './LeadScannerSettings';
 import LeadScannerAccount from './LeadScannerAccount';
 import LeadScannerInvites from './LeadScannerInvites';
 import SdrAiTraining from './SdrAiTraining';
+import SdrPlaybook from './SdrPlaybook';
+import SdrOutreachStudio from './SdrOutreachStudio';
 import SiteBuilderView from './SiteBuilder/SiteBuilderView';
 import LeadScannerGringaLeads from './LeadScannerGringaLeads';
 import LeadScannerInternational from './LeadScannerInternational';
@@ -16,7 +18,7 @@ import {
   CheckCircle, Zap, ShieldCheck, ChevronRight, Activity, Bell, Send,
   Target, BarChart2, MessageCircle, RefreshCcw, Trash2,
   Megaphone, Play, Square, Plus, PenLine, Copy, AlertTriangle, Shuffle,
-  Power, Rocket, RotateCcw, Pause, LayoutDashboard, PlusCircle, History, Mail, Settings, User, LogOut, Monitor, Gift, Sparkles, Loader2, Globe
+  Power, Rocket, RotateCcw, Pause, LayoutDashboard, PlusCircle, History, Mail, Settings, User, LogOut, Monitor, Gift, Sparkles, Loader2, Globe, BookOpen
 } from 'lucide-react';
 
 export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }) {
@@ -103,6 +105,15 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
           >
             <Activity size={18} /> Leads Qualificados
           </button>
+
+          <button 
+            onClick={() => setActiveTab('estudio_abordagens')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'estudio_abordagens' ? 'bg-gradient-to-r from-emerald-600/30 to-teal-600/30 text-emerald-300 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <Sparkles size={18} className={activeTab === 'estudio_abordagens' ? 'text-emerald-400' : 'text-emerald-500'} />
+            <span className="flex-1 text-left">Criador de Abordagens</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 uppercase border border-emerald-500/30">IA 4C</span>
+          </button>
           <button 
             onClick={() => setActiveTab('prospeccao_internacional')}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'prospeccao_internacional' ? 'bg-gradient-to-r from-blue-600/30 to-emerald-600/30 text-blue-300 border border-blue-500/40 shadow-[0_0_15px_rgba(59,130,246,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
@@ -156,6 +167,15 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'prompts_site' ? 'bg-purple-500/20 text-purple-400 border border-purple-500/20 shadow-[0_0_10px_rgba(168,85,247,0.15)]' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
           >
             <Monitor size={18} /> Treinamento IA
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('playbook_sdr')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'playbook_sdr' ? 'bg-gradient-to-r from-amber-500/25 to-orange-500/25 text-amber-300 border border-amber-500/30 shadow-[0_0_15px_rgba(245,158,11,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <BookOpen size={18} className={activeTab === 'playbook_sdr' ? 'text-amber-400' : 'text-orange-400'} />
+            <span className="flex-1 text-left">Playbook SDR 2026</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 uppercase border border-amber-500/30">Manual</span>
           </button>
 
           <button 
@@ -224,6 +244,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
         {activeTab === 'dashboard' && <LeadScannerDashboard setActiveTab={setActiveTab} planInfo={planInfo} />}
         {activeTab === 'nova_analise' && <LeadScannerAnalysis setActiveTab={setActiveTab} />}
         {activeTab === 'leads_qualificados' && <LeadScannerLeads setActiveTab={setActiveTab} userTier={userTier} />}
+        {activeTab === 'estudio_abordagens' && <SdrOutreachStudio />}
         {activeTab === 'site_builder' && <SiteBuilderView />}
         {activeTab === 'prospeccao_internacional' && <LeadScannerInternational />}
         {activeTab === 'gringa_crm' && <LeadScannerGringaLeads setActiveTab={setActiveTab} userTier={userTier} />}
@@ -236,6 +257,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
         {activeTab === 'captura' && <SdrCapture />}
         {activeTab === 'campanhas' && <SdrCampaign />}
         {activeTab === 'prompts_site' && <SdrAiTraining />}
+        {activeTab === 'playbook_sdr' && <SdrPlaybook />}
         
         {activeTab === 'admin' && <SdrAdmin />}
         {activeTab === 'configuracoes' && <LeadScannerSettings userTier={userTier} />}
@@ -243,7 +265,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
       </div>
 
       {/* GLOBAL WHATSAPP CONNECTION MODAL */}
-      {!dismissWa && globalWaData.status !== 'CONNECTED' && globalWaData.status !== 'CONNECTING' && globalWaData.status !== 'STARTING' && (
+      {!dismissWa && globalWaData.status !== 'CONNECTED' && (
         <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[#121212] border border-white/10 rounded-2xl p-8 max-w-md w-full shadow-2xl flex flex-col items-center text-center relative overflow-hidden animate-fade-in">
             <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-blue-500 to-purple-500"></div>
@@ -277,6 +299,14 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
                 >
                   🔄 Gerar Novo QR Code
                 </button>
+                <a
+                  href="http://localhost:2785"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-xs text-blue-400 hover:text-blue-300 underline block mx-auto mt-1"
+                >
+                  🌐 Abrir Painel Direto OpenWA (Baileys)
+                </a>
               </div>
             ) : (globalWaData.status === 'STARTING' || globalWaData.status === 'CONNECTING') ? (
               <div className="flex flex-col items-center justify-center h-48 mb-6 bg-white/5 rounded-xl w-full border border-white/5 text-center p-4">

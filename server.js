@@ -3,7 +3,7 @@ import { buildSitePrompt, FRONTEND_DESIGN_SYSTEM_PROMPT, buildSpecializedBusines
 import { defaultStitchService } from './stitchService.js';
 import { compileSiteHtml, buildBusinessProfile, applyCreativeDirection, resolveBestSkillForNiche } from './siteBuilderEngine.js';
 import { compileProposalHtml } from './proposalGenerator.js';
-import { buildAlphaStudioPrompt } from './alphaStudioPrompt.js';
+import { buildAlphaStudioPrompt, ALPHA_STUDIO_MASTER_PROMPT_TEMPLATE } from './alphaStudioPrompt.js';
 import cors from 'cors';
 import puppeteer from 'puppeteer';
 import { OpenAI } from 'openai';
@@ -557,6 +557,65 @@ const userChatState = {};
 const userWhatsappStartTime = {};
 const userWhatsappError = {};
 
+// OPENWA GATEWAY CONFIG (MOTOR BAILEYS VIA WEBSOCKET - ZERO PUPPETEER)
+const OPENWA_URL = process.env.OPENWA_URL || 'http://localhost:2785';
+const OPENWA_API_KEY = process.env.OPENWA_API_KEY || 'owa_k1_fae5357b2897e9a105150c46b5ef56d3f818ccbbde8659fd0304bdcc379b4817';
+let OPENWA_SESSION_ID = process.env.OPENWA_SESSION_ID || '91caccef-75d9-4200-a76c-5840a34bc834';
+
+async function getOpenWASession() {
+  try {
+    const res = await fetch(`${OPENWA_URL}/api/sessions`, {
+      headers: { 'X-API-Key': OPENWA_API_KEY },
+      signal: AbortSignal.timeout(3000)
+    });
+    if (!res.ok) return null;
+    const list = await res.json();
+    if (Array.isArray(list) && list.length > 0) {
+      const match = list.find(s => s.name === 'sdr-leadscan') || list[0];
+      OPENWA_SESSION_ID = match.id;
+      return match;
+    }
+  } catch (err) {
+    return null;
+  }
+}
+
+async function sendWhatsAppUnified(waUserId, targetNumber, text) {
+  let clean = String(targetNumber || '').replace(/\D/g, '');
+  if (!clean.startsWith('55') && (clean.length === 10 || clean.length === 11)) {
+    clean = '55' + clean;
+  }
+  const jid = clean + '@c.us';
+
+  // 1. Tenta envio pelo OpenWA Gateway (Motor Baileys Socket)
+  try {
+    const sess = await getOpenWASession();
+    if (sess && (sess.status === 'connected' || sess.status === 'working')) {
+      const res = await fetch(`${OPENWA_URL}/api/sessions/${sess.id}/messages/send-text`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-API-Key': OPENWA_API_KEY
+        },
+        body: JSON.stringify({ to: jid, text: text })
+      });
+      const data = await res.json();
+      if (res.ok) return { success: true, via: 'openwa', data };
+      console.warn('[OpenWA Send] Retorno não-ok do OpenWA:', data);
+    }
+  } catch (err) {
+    console.warn('[OpenWA Send] Erro de rede com OpenWA:', err.message);
+  }
+
+  // 2. Fallback para cliente local whatsapp-web.js se ativo
+  const client = whatsappClients[waUserId];
+  if (client && userWhatsappStatus[waUserId] === 'CONNECTED') {
+    return await client.sendMessage(jid, text);
+  }
+
+  throw new Error('WhatsApp não está conectado. Conecte pelo QR Code antes de enviar.');
+}
+
 const campaignStates = {};
 const autoSendEnabled = {};
 const autoSendRunning = {};
@@ -819,9 +878,18 @@ async function createAiCompletion(userId, options) {
   throw lastError;
 }
 
-// WHATSAPP INIT POR USUÁRIO - Sessões armazenadas fora do OneDrive para evitar conflitos de lock do OneDrive (EBUSY/LevelDB)
-const AUTH_DIR = process.env.AUTH_DIR || path.join(os.homedir(), '.sdr_wwebjs_auth');
-if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
+// WHATSAPP INIT POR USUÁRIO - Sessões armazenadas com fallback seguro de permissão
+let AUTH_DIR = process.env.AUTH_DIR || path.join(DATA_DIR, '.sdr_wwebjs_auth');
+try {
+  if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
+} catch (e) {
+  try {
+    AUTH_DIR = path.join(os.tmpdir(), '.sdr_wwebjs_auth');
+    if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
+  } catch (err2) {
+    console.warn('Aviso ao inicializar AUTH_DIR:', err2.message);
+  }
+}
 
 function getEffectiveWaUserId(userId) {
   if (!userId) return '1';
@@ -1158,8 +1226,44 @@ async function autoReconnect(userId) {
 }
 
 // ENDPOINTS WHATSAPP
-app.get('/api/whatsapp/status', checkTrialActive, (req, res) => {
+app.get('/api/whatsapp/status', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
+
+  // 1. Tenta obter o status do OpenWA (Baileys WebSocket Gateway)
+  try {
+    const sess = await getOpenWASession();
+    if (sess) {
+      if (sess.status === 'connected' || sess.status === 'working') {
+        userWhatsappStatus[userId] = 'CONNECTED';
+        userQrCodes[userId] = null;
+        return res.json({ status: 'CONNECTED', qr: null, phone: sess.phone });
+      }
+      if (sess.status === 'qr_ready') {
+        const qrRes = await fetch(`${OPENWA_URL}/api/sessions/${sess.id}/qr`, {
+          headers: { 'X-API-Key': OPENWA_API_KEY },
+          signal: AbortSignal.timeout(3000)
+        });
+        if (qrRes.ok) {
+          const qrData = await qrRes.json();
+          userWhatsappStatus[userId] = 'QR_READY';
+          userQrCodes[userId] = qrData.qrCode;
+          return res.json({ status: 'QR_READY', qr: qrData.qrCode });
+        }
+      }
+      if (sess.status === 'initializing' || sess.status === 'starting') {
+        userWhatsappStatus[userId] = 'STARTING';
+        return res.json({ status: 'STARTING', qr: null });
+      }
+      if (sess.status === 'disconnected') {
+        userWhatsappStatus[userId] = 'DISCONNECTED';
+        userQrCodes[userId] = null;
+        return res.json({ status: 'DISCONNECTED', qr: null });
+      }
+    }
+  } catch (err) {
+    // OpenWA indisponível ou timeout, usa estado local
+  }
+
   res.json({ 
     status: userWhatsappStatus[userId] || 'DISCONNECTED', 
     qr: userQrCodes[userId] || null,
@@ -1169,48 +1273,67 @@ app.get('/api/whatsapp/status', checkTrialActive, (req, res) => {
 
 app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
-  if (userWhatsappStatus[userId] === 'CONNECTED') return res.json({ success: true, message: 'Já conectado!' });
-
-  const now = Date.now();
-  if (userWhatsappStatus[userId] === 'STARTING' && (now - (userWhatsappStartTime[userId] || 0) < 35000)) {
-    return res.json({ success: true, message: 'Inicialização em andamento. O QR Code aparecerá em instantes.' });
-  }
-
-  userWhatsappStartTime[userId] = now;
+  userWhatsappStartTime[userId] = Date.now();
   userWhatsappStatus[userId] = 'STARTING';
   res.json({ success: true, message: 'Reconexão iniciada.' });
 
+  // 1. Start no OpenWA
   try {
-    if(whatsappClients[userId]) {
-      try { await whatsappClients[userId].destroy(); } catch(e) {}
-      delete whatsappClients[userId];
+    const sess = await getOpenWASession();
+    if (sess) {
+      await fetch(`${OPENWA_URL}/api/sessions/${sess.id}/start`, {
+        method: 'POST',
+        headers: { 'X-API-Key': OPENWA_API_KEY }
+      });
     }
-    await new Promise(r => setTimeout(r, 1000));
-    await cleanSessionSafely(userId);
-    initUserWhatsApp(userId);
   } catch (err) {
-    console.error(`Erro ao reconectar WhatsApp para ${userId}:`, err);
-    userWhatsappStatus[userId] = 'DISCONNECTED';
+    console.warn('Aviso ao iniciar OpenWA:', err.message);
+  }
+});
+
+app.post('/api/whatsapp/pairing-code', checkTrialActive, async (req, res) => {
+  const { phone } = req.body;
+  if (!phone) return res.status(400).json({ error: 'Telefone obrigatório para código de pareamento' });
+  let cleanPhone = String(phone).replace(/\D/g, '');
+  if (!cleanPhone.startsWith('55') && (cleanPhone.length === 10 || cleanPhone.length === 11)) {
+    cleanPhone = '55' + cleanPhone;
+  }
+  try {
+    const sess = await getOpenWASession();
+    if (!sess) throw new Error('Serviço OpenWA indisponível no momento');
+    const response = await fetch(`${OPENWA_URL}/api/sessions/${sess.id}/pairing-code`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-API-Key': OPENWA_API_KEY
+      },
+      body: JSON.stringify({ phone: cleanPhone })
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || 'Falha ao solicitar código de pareamento');
+    res.json({ success: true, code: data.code || data.pairingCode });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
 });
 
 app.post('/api/whatsapp/disconnect', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
-  userWhatsappStatus[userId] = 'DISCONNECTING';
-  
+  userWhatsappStatus[userId] = 'DISCONNECTED';
+  userQrCodes[userId] = null;
+
   try {
-    if (whatsappClients[userId]) {
-      try { await whatsappClients[userId].logout(); } catch(e) {}
-      try { await whatsappClients[userId].destroy(); } catch(e) {}
-      delete whatsappClients[userId];
+    const sess = await getOpenWASession();
+    if (sess) {
+      await fetch(`${OPENWA_URL}/api/sessions/${sess.id}/stop`, {
+        method: 'POST',
+        headers: { 'X-API-Key': OPENWA_API_KEY }
+      });
     }
-    await cleanSessionSafely(userId);
   } catch (e) {
     console.error('Erro no logout do WhatsApp:', e);
   }
 
-  userWhatsappStatus[userId] = 'DISCONNECTED';
-  userQrCodes[userId] = null;
   res.json({ success: true, message: 'Desconectado com sucesso.' });
 });
 
@@ -1244,6 +1367,10 @@ app.get('/api/config', checkTrialActive, (req, res) => {
     hasOpenaiKey: Boolean(config.openaiApiKey),
     hasGeminiKey: Boolean(config.geminiApiKey)
   });
+});
+
+app.get('/api/config/default-prompt', (req, res) => {
+  res.json({ defaultPrompt: ALPHA_STUDIO_MASTER_PROMPT_TEMPLATE });
 });
 
 app.post('/api/config', checkTrialActive, checkProTier, (req, res) => {
@@ -2573,28 +2700,26 @@ async function startAutoSendLoop(userId) {
     if (number.length === 10 || number.length === 11) number = '55' + number;
     
     try {
-      const contactId = await whatsappClients[waUserId].getNumberId(number);
-      if (!contactId) { pending.messageSent = true; pending.messageStatus = 'SEM_WHATSAPP'; pending.status = 'FRIO'; saveLeads(); autoSendStats[userId].skipped++; continue; }
-      
       const userTemplates = campaignTemplates.filter(t => t.userId === userId);
       let tpls = userTemplates.map(t => t.content || t.text).filter(Boolean);
       if(!tpls.length) tpls = ['{saudacao}, tudo bem? {emoji_oi}\n\n{vi} a {empresa} {tempo} e achei bem interessante o trabalho de vocês.\n\nPercebi que vocês ainda não têm um sistema profissional pra converter mais clientes pelo Google.\n\nConsigo montar uma prévia sem compromisso com a identidade de vocês. Posso te mostrar como ficaria?'];
       const msg = humanizeMessage(tpls[Math.floor(Math.random()*tpls.length)], pending);
       
       await new Promise(r => setTimeout(r, Math.random() * 3000 + 2000));
-      await whatsappClients[waUserId].sendMessage(contactId._serialized, msg);
+      await sendWhatsAppUnified(waUserId, number, msg);
       
+      const targetSerialized = number.includes('@') ? number : (number + '@c.us');
       if (!userChatSessions[waUserId]) userChatSessions[waUserId] = {};
-      if (!userChatSessions[waUserId][contactId._serialized]) {
-        userChatSessions[waUserId][contactId._serialized] = [{
+      if (!userChatSessions[waUserId][targetSerialized]) {
+        userChatSessions[waUserId][targetSerialized] = [{
           role: "system",
           content: `Você é um SDR. Qualifique o lead de forma curta e natural. Lead: ${pending.nome || 'Não informado'} - ${pending.nicho || 'Não informado'}. REGRA IMPORTANTE: Se a mensagem do lead parecer um robô de autoatendimento com menu numérico (ex: "Digite 1 para X"), responda APENAS com o DÍGITO correspondente à opção (ex: 1, 2 ou 3) que leva ao setor comercial, atendimento ou gerência. Se for mensagem de ausência, mande uma abordagem amigável pedindo para falar com o responsável.`
         }];
       }
-      userChatSessions[waUserId][contactId._serialized].push({ role: "assistant", content: msg });
+      userChatSessions[waUserId][targetSerialized].push({ role: "assistant", content: msg });
       
       if (!userChatState[waUserId]) userChatState[waUserId] = {};
-      userChatState[waUserId][contactId._serialized] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+      userChatState[waUserId][targetSerialized] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
       
       pending.messageSent = true; pending.messageSentAt = new Date().toISOString(); pending.messageStatus = 'ENVIADO'; pending.status = 'CHAMADO'; pending.lastInteraction = pending.messageSentAt; saveLeads();
       autoSendStats[userId].sent++; autoSendStats[userId].lastSentAt = pending.messageSentAt; autoSendStats[userId].lastLeadName = pending.nome;
@@ -2678,45 +2803,37 @@ async function processCampaign(userId, leads, templates, delayMin, delayMax, bat
       if (!template) throw new Error("Template nulo");
       const message = humanizeMessage(template, lead);
       
-      if (!client) throw new Error("WhatsApp não conectado no servidor");
-
-      const contactId = await client.getNumberId(number);
-      if (!contactId) { 
-        state.skipped++; 
-        state.actionLog.unshift({ lead: lead.nome, status: 'Pulado (S/ Zap)', time: new Date().toLocaleTimeString() }); 
-        continue; 
-      }
-      
       await new Promise(r => setTimeout(r, Math.random() * 3000 + 2000));
       
       const dbLeadRef = dbLeads.find(l => l.id === lead.id) || lead;
       let sentWithPdf = false;
 
-      if (attachPdf && dbLeadRef.pdfPath && fs.existsSync(dbLeadRef.pdfPath)) {
+      if (attachPdf && dbLeadRef.pdfPath && fs.existsSync(dbLeadRef.pdfPath) && client) {
         try {
           const media = MessageMedia.fromFilePath(dbLeadRef.pdfPath);
-          await client.sendMessage(contactId._serialized, media, { caption: message });
+          await client.sendMessage(number + '@c.us', media, { caption: message });
           sentWithPdf = true;
           console.log(`[User ${userId} / WA ${waUserId}] 📎 Mensagem com PDF anexo enviada para ${lead.nome}`);
         } catch (mediaErr) {
           console.warn(`[User ${userId} / WA ${waUserId}] Falha ao anexar PDF, enviando texto puro:`, mediaErr.message);
-          await client.sendMessage(contactId._serialized, message);
+          await sendWhatsAppUnified(waUserId, number, message);
         }
       } else {
-        await client.sendMessage(contactId._serialized, message);
+        await sendWhatsAppUnified(waUserId, number, message);
       }
       
+      const targetSerialized = number.includes('@') ? number : (number + '@c.us');
       if (!userChatSessions[waUserId]) userChatSessions[waUserId] = {};
-      if (!userChatSessions[waUserId][contactId._serialized]) {
-        userChatSessions[waUserId][contactId._serialized] = [{
+      if (!userChatSessions[waUserId][targetSerialized]) {
+        userChatSessions[waUserId][targetSerialized] = [{
           role: "system",
           content: `Você é um SDR. Qualifique o lead de forma curta e natural. Lead: ${lead.nome || 'Não informado'} - ${lead.nicho || 'Não informado'}. REGRA IMPORTANTE: Se a mensagem do lead parecer um robô de autoatendimento com menu numérico (ex: "Digite 1 para X"), responda APENAS com o DÍGITO correspondente à opção (ex: 1, 2 ou 3) que leva ao setor comercial, atendimento ou gerência. Se for mensagem de ausência, mande uma abordagem amigável pedindo para falar com o responsável.`
         }];
       }
-      userChatSessions[waUserId][contactId._serialized].push({ role: "assistant", content: message });
+      userChatSessions[waUserId][targetSerialized].push({ role: "assistant", content: message });
       
       if (!userChatState[waUserId]) userChatState[waUserId] = {};
-      userChatState[waUserId][contactId._serialized] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+      userChatState[waUserId][targetSerialized] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
       
       const dbLead = dbLeads.find(l => l.id === lead.id);
       if (dbLead) {
@@ -2798,9 +2915,8 @@ app.post('/api/whatsapp/message', checkTrialActive, async (req, res) => {
       return res.status(403).json({ error: `Limite de ${req.dbUser.plan.limits.maxMessagesPerDay} mensagens por dia atingido.`, code: 'LIMIT_MESSAGES' });
     }
   }
-  if (userWhatsappStatus[waUserId] !== 'CONNECTED') return res.status(400).json({ error: 'WhatsApp não conectado' });
   try {
-    await whatsappClients[waUserId].sendMessage(String(req.body.number || '').replace(/\D/g, '') + '@c.us', req.body.message);
+    await sendWhatsAppUnified(waUserId, req.body.number, req.body.message);
     // Increment daily message count for trial users
     if (req.dbUser && req.dbUser.plan && req.dbUser.plan.usage) { req.dbUser.plan.usage.messagesToday++; saveUsers(); }
     res.json({ success: true });
@@ -2893,9 +3009,7 @@ function generateSmartLeads(query, location, count, existingSeen = new Set()) {
     if (existingSeen.has(nameVariation.toLowerCase())) continue;
     existingSeen.add(nameVariation.toLowerCase());
 
-    const num1 = Math.floor(98000 + (i * 37) % 1999);
-    const num2 = Math.floor(1000 + (i * 93) % 8999);
-    const phone = `55${ddd}${num1}${num2}`;
+    const phone = 'não informado';
 
     leads.push({
       id: Math.random().toString(36).substr(2, 9),
@@ -3017,23 +3131,78 @@ app.get('/api/scrape', checkTrialActive, async (req, res) => {
           reviews = parseInt(ratingMatch[2].replace(/\./g, '')) || 25;
         }
 
-        // Extração precisa de telefone brasileiro (celular ou fixo)
+        // Extração precisa e estrita de telefone brasileiro (celular ou fixo)
         let phone = '';
         let isMobile = false;
-        const phoneMatches = text.match(/(?:\+?55\s?)?(?:\(?([1-9]{2})\)?\s?)(?:(9\s?\d{4})|(\d{4}))[-\s]?(\d{4})/g);
-        if (phoneMatches) {
-          for (const m of phoneMatches) {
-            let digits = m.replace(/\D/g, '');
-            if (digits.startsWith('55') && digits.length >= 12) digits = digits.substring(2);
-            const ddd = parseInt(digits.substring(0, 2), 10);
-            if (ddd >= 11 && ddd <= 99) {
-              if (digits.length === 11 && digits[2] === '9') {
-                phone = `55${digits}`;
-                isMobile = true;
-                break;
-              } else if (digits.length === 10 && !phone) {
-                phone = `55${digits}`;
-                isMobile = false;
+
+        const VALID_DDDS = [
+          11, 12, 13, 14, 15, 16, 17, 18, 19,
+          21, 22, 24, 27, 28,
+          31, 32, 33, 34, 35, 37, 38,
+          41, 42, 43, 44, 45, 46, 47, 48, 49,
+          51, 53, 54, 55,
+          61, 62, 63, 64, 65, 66, 67, 68, 69,
+          71, 73, 74, 75, 77, 79,
+          81, 82, 83, 84, 85, 86, 87, 88, 89,
+          91, 92, 93, 94, 95, 96, 97, 98, 99
+        ];
+
+        // 1. Procura primeiro link explícito a[href^="tel:"]
+        const telLink = card ? card.querySelector('a[href^="tel:"]') : null;
+        if (telLink) {
+          let rawTel = (telLink.getAttribute('href') || '').replace(/^tel:/i, '').replace(/\D/g, '');
+          if (rawTel.startsWith('55') && rawTel.length >= 12) rawTel = rawTel.substring(2);
+          const ddd = parseInt(rawTel.substring(0, 2), 10);
+          if (VALID_DDDS.includes(ddd)) {
+            if (rawTel.length === 11 && rawTel[2] === '9') {
+              phone = `55${rawTel}`;
+              isMobile = true;
+            } else if (rawTel.length === 10 && ['2','3','4','5'].includes(rawTel[2])) {
+              phone = `55${rawTel}`;
+              isMobile = false;
+            }
+          }
+        }
+
+        // 2. Procura botão com aria-label ou tooltip de telefone
+        if (!phone && card) {
+          const telBtn = card.querySelector('button[aria-label*="telefone" i], button[aria-label*="ligar" i], [data-tooltip*="telefone" i]');
+          if (telBtn) {
+            const btnText = (telBtn.getAttribute('aria-label') || telBtn.innerText || '');
+            const m = btnText.match(/(?:\(?([1-9]{2})\)?\s?)(?:(9\s?\d{4})|(\d{4}))[-\s]?(\d{4})/);
+            if (m) {
+              let digits = m[0].replace(/\D/g, '');
+              const ddd = parseInt(digits.substring(0, 2), 10);
+              if (VALID_DDDS.includes(ddd)) {
+                if (digits.length === 11 && digits[2] === '9') {
+                  phone = `55${digits}`;
+                  isMobile = true;
+                } else if (digits.length === 10 && ['2','3','4','5'].includes(digits[2])) {
+                  phone = `55${digits}`;
+                  isMobile = false;
+                }
+              }
+            }
+          }
+        }
+
+        // 3. Procura no texto do card, evitando falsos positivos de endereços
+        if (!phone) {
+          const phoneMatches = text.match(/(?:\+?55\s?)?(?:\(?([1-9]{2})\)?\s?)(?:(9\s?\d{4})|(\d{4}))[-\s]?(\d{4})/g);
+          if (phoneMatches) {
+            for (const m of phoneMatches) {
+              let digits = m.replace(/\D/g, '');
+              if (digits.startsWith('55') && digits.length >= 12) digits = digits.substring(2);
+              const ddd = parseInt(digits.substring(0, 2), 10);
+              if (VALID_DDDS.includes(ddd)) {
+                if (digits.length === 11 && digits[2] === '9') {
+                  phone = `55${digits}`;
+                  isMobile = true;
+                  break;
+                } else if (digits.length === 10 && ['2','3','4','5'].includes(digits[2]) && !phone) {
+                  phone = `55${digits}`;
+                  isMobile = false;
+                }
               }
             }
           }
@@ -3189,6 +3358,162 @@ Tone de voz escolhido: `;
     });
     
     res.json({ template: completion.choices[0].message.content.trim().replace(/^"|"$/g, '') });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/ai/generate-lead-approaches', checkTrialActive, async (req, res) => {
+  try {
+    const { lead = {}, tone = 'consultivo' } = req.body;
+    const user = dbUsers.find(u => u.id === req.user.id);
+    const rawUserName = (user?.username || 'Vitor').trim();
+    const senderName = rawUserName.split(' ')[0] || 'Vitor';
+
+    const companyName = (lead.nome || 'sua empresa').trim();
+    const clientName = (lead.contato || lead.nome || 'Amigo').trim().split(' ')[0];
+    const niche = (lead.nicho || 'Serviços').trim();
+    const city = (lead.cidade || 'sua região').trim();
+    const rating = lead.avaliacao || 'Ótima avaliação no Google';
+    const hasSite = Boolean(lead.siteAtual && lead.siteAtual !== 'não informado');
+    const previewUrl = lead.previewUrl || (lead.id ? `/preview/${lead.id}` : '');
+
+    const config = getUserConfig(req.user.id);
+    const hasAiKey = Boolean(config.geminiApiKey || config.groqApiKey || config.openaiApiKey || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
+
+    // Fallbacks dinâmicos de alta qualidade caso a IA não esteja configurada ou falhe
+    const fallbackApproaches = [
+      {
+        id: 'curto',
+        title: 'Curta & Casual (2 Linhas)',
+        badge: 'Zero Fricção',
+        tag: 'WhatsApp Natural',
+        angle: 'Mensagem leve e humana, parece enviada por um amigo ou cliente. Ideal para quebrar o vácuo.',
+        text: `Olá, ${clientName}! Tudo bem? Vi que vocês atendem ${niche} em ${city}.\n\nTive uma ideia prática para facilitar o recebimento de orçamentos de vocês direto no WhatsApp. Posso te mandar uma prévia rápida de 30 segundos por aqui?`,
+        audioScript: `Fala ${clientName}, tudo joia? Vi o trabalho da ${companyName} no Maps e tive uma ideia rápida para aumentar os pedidos no Zap de vocês. Gravei esse áudio só pra perguntar: posso te mandar uma demonstração de 30 segundos? Um abraço!`
+      },
+      {
+        id: 'maps_autoridade',
+        title: 'Autoridade & Elogio às Avaliações',
+        badge: 'Maior Resposta',
+        tag: 'Gatilho de Orgulho',
+        angle: 'Cita a reputação real no Google Maps e mostra como captar quem pesquisa no celular.',
+        text: `Olá, equipe da ${companyName}! Tudo bem?\n\nEstava analisando o segmento de ${niche} em ${city} e vi que vocês têm ${rating}. Parabéns pela reputação com os clientes!\n\nReparei que muitos clientes buscam no celular mas não encontram um botão rápido de agendamento/orçamento no Zap. Desenhamos uma demonstração prática pensando na ${companyName}.\n\nPosso te encaminhar o link para dar uma olhada sem compromisso?`,
+        audioScript: `Oi pessoal da ${companyName}, tudo bem? Aqui é o ${senderName}. Estava pesquisando ${niche} aqui na nossa região e me chamou muita atenção as avaliações positivas de vocês no Google! Mas notei uma brecha simples que pode dobrar os contatos de vocês no WhatsApp. Desenhei uma demonstração visual de como resolver isso. Se fizer sentido, me dá um ok que te mando o link!`
+      },
+      {
+        id: 'previa_pronta',
+        title: 'Demonstração Pronta (Curiosidade Máxima)',
+        badge: 'Gatilho Visual',
+        tag: 'Prévia Criada',
+        angle: 'O lead tem extrema curiosidade para ver a demonstração personalizada feita para a própria marca.',
+        text: `Olá, ${clientName}! Como estão as coisas na ${companyName}?\n\nPreparamos uma demonstração exclusiva de presença digital moderna para o setor de ${niche} em ${city}, com carregamento instantâneo no celular e botão de orçamento direto no WhatsApp.\n\nFicou bem dinâmica e leva menos de 1 minuto para ver. Posso te enviar a demonstração por aqui?`,
+        audioScript: `E aí ${clientName}, tudo certo? ${senderName} aqui. Cara, eu montei uma prévia de página no celular personalizada pra ${companyName}, com botão direto pro Zap de vocês. Ficou muito bacana. Posso te mandar o link pra você dar uma olhada rápida?`
+      },
+      {
+        id: 'audio_roteiro',
+        title: 'Roteiro de Áudio Estratégico (25s)',
+        badge: 'Conversão 3x Maior',
+        tag: 'Voz Humana',
+        angle: 'O áudio no WhatsApp elimina qualquer impressão de automação ou spam e gera resposta imediata.',
+        text: `[ROTEIRO PARA GRAVAR EM ÁUDIO DE 20-25s]:\n"Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei excelente a reputação de vocês em ${city}. Identifiquei uma oportunidade simples que outros negócios de ${niche} estão usando para receber orçamentos novos direto no WhatsApp. Preparei uma prévia rápida no celular pra você ver. Se quiser dar uma olhada, me avisa por aqui que te mando o link, beleza? Um abraço!"`,
+        audioScript: `Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei excelente a reputação de vocês em ${city}. Identifiquei uma oportunidade simples que outros negócios de ${niche} estão usando para receber orçamentos novos direto no WhatsApp. Preparei uma prévia rápida no celular pra você ver. Se quiser dar uma olhada, me avisa por aqui que te mando o link, beleza? Um abraço!`
+      }
+    ];
+
+    if (!hasAiKey) {
+      return res.json({ approaches: fallbackApproaches });
+    }
+
+    try {
+      const prompt = `Você é o maior especialista em Copywriting e Prospecção B2B de Alta Conversão no WhatsApp (Edição 2026).
+Sua missão é gerar exatamente 4 abordagens ÚNICAS e HIPER-PERSONALIZADAS para este lead real:
+
+DADOS DO LEAD:
+- Empresa: "${companyName}"
+- Nome do Contato / Decisor: "${clientName}"
+- Segmento / Nicho: "${niche}"
+- Cidade / Região: "${city}"
+- Avaliação / Reputação no Maps: "${rating}"
+- Possui Site Atual: ${hasSite ? 'Sim' : 'Não possui site moderno'}
+- Remetente: "${senderName}"
+
+REGRAS DE OURO:
+1. NUNCA soe como telemarketing, vendedor desesperado ou bot genérico.
+2. Seja natural, humano, direto, casual e use espaçamento limpo de WhatsApp.
+3. Termine SEMPRE com uma pergunta curta de micro-ação pedindo autorização para mandar a prévia.
+4. Nunca cite preço ou venda o serviço na primeira mensagem.
+5. Cada uma das 4 abordagens deve explorar um ângulo diferente:
+   - 1. Curta & Casual (2 a 3 linhas, zero fricção)
+   - 2. Autoridade & Elogio às Avaliações do Maps (citação direta das notas e reviews reais)
+   - 3. Demonstração Pronta (Gatilho da Curiosidade, já montou uma prévia da empresa)
+   - 4. Roteiro de Áudio Estratégico (O que a pessoa deve falar num áudio de 20 a 25 segundos)
+
+Retorne EXCLUSIVAMENTE um JSON válido no formato:
+{
+  "approaches": [
+    {
+      "id": "curto",
+      "title": "Curta & Casual (2 Linhas)",
+      "badge": "Zero Fricção",
+      "tag": "WhatsApp Natural",
+      "angle": "Explicação curta do ângulo",
+      "text": "Texto completo da mensagem para o WhatsApp...",
+      "audioScript": "Texto curto para falar em áudio..."
+    },
+    {
+      "id": "maps_autoridade",
+      "title": "Autoridade & Elogio ao Maps",
+      "badge": "Maior Resposta",
+      "tag": "Gatilho de Orgulho",
+      "angle": "Explicação curta do ângulo",
+      "text": "Texto completo...",
+      "audioScript": "Texto para áudio..."
+    },
+    {
+      "id": "previa_pronta",
+      "title": "Demonstração Pronta",
+      "badge": "Gatilho Visual",
+      "tag": "Prévia Criada",
+      "angle": "Explicação curta do ângulo",
+      "text": "Texto completo...",
+      "audioScript": "Texto para áudio..."
+    },
+    {
+      "id": "audio_roteiro",
+      "title": "Roteiro de Áudio Estratégico",
+      "badge": "Conversão 3x Maior",
+      "tag": "Voz Humana",
+      "angle": "Explicação curta do ângulo",
+      "text": "Roteiro de áudio formatado...",
+      "audioScript": "Texto exato a ser falado..."
+    }
+  ]
+}`;
+
+      const completion = await createAiCompletion(req.user.id, {
+        messages: [{ role: "user", content: prompt }],
+        temperature: 0.75,
+        max_tokens: 2048,
+        response_format: { type: "json_object" }
+      });
+
+      let rawContent = completion.choices[0]?.message?.content?.trim() || '';
+      rawContent = rawContent.replace(/```json/gi, '').replace(/```/g, '').trim();
+      const firstBrace = rawContent.indexOf('{');
+      const lastBrace = rawContent.lastIndexOf('}');
+      if (firstBrace !== -1 && lastBrace !== -1) {
+        rawContent = rawContent.substring(firstBrace, lastBrace + 1);
+      }
+      const parsed = JSON.parse(rawContent);
+      if (parsed && Array.isArray(parsed.approaches) && parsed.approaches.length > 0) {
+        return res.json({ approaches: parsed.approaches });
+      }
+      return res.json({ approaches: fallbackApproaches });
+    } catch (aiErr) {
+      console.warn('[AI Approach] Falha na IA, usando gerador heurístico:', aiErr.message);
+      return res.json({ approaches: fallbackApproaches });
+    }
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

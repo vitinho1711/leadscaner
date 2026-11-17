@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Download, Copy, Zap, Search, Filter, PhoneCall, TrendingUp, CheckCircle, Flame, MessageSquare, Target, HeadphonesIcon, RefreshCw, Trash2, CheckSquare, Square, XCircle, Megaphone, Sparkles, ChevronLeft, ChevronRight, FileText, Loader2 } from 'lucide-react';
 import SiteBuilderModal from './SiteBuilder/SiteBuilderModal';
 import BusinessPromptModal from './SiteBuilder/BusinessPromptModal';
+import LeadOutreachModal from './LeadOutreachModal';
 
 export default function LeadScannerLeads({ setActiveTab, userTier }) {
   const [activeFilter, setActiveFilter] = useState('Todos');
@@ -16,6 +17,7 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [builderLead, setBuilderLead] = useState(null);
   const [promptLead, setPromptLead] = useState(null);
+  const [outreachLead, setOutreachLead] = useState(null);
 
   // Debounce search to keep UI responsive at 60fps
   useEffect(() => {
@@ -257,6 +259,16 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
             <RefreshCw size={16} className={loading ? 'animate-spin text-purple-400' : ''} /> Atualizar
           </button>
           <button 
+            onClick={() => {
+              const targetLead = selectedIds.size > 0 ? leads.find(l => selectedIds.has(l.id)) : leads[0];
+              setOutreachLead(targetLead || { nome: 'Nova Empresa', nicho: 'Geral', cidade: 'Brasil' });
+            }}
+            className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 rounded-lg text-sm font-bold transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)]"
+            title="Abrir Estúdio de Abordagens IA"
+          >
+            <Sparkles size={16} className="text-amber-300" /> ✨ Gerar Abordagem IA
+          </button>
+          <button 
             onClick={handleBatchGenerateSitesAndPdfs} 
             disabled={isBatchGenerating}
             className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 rounded-lg text-sm font-bold transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)] disabled:opacity-50"
@@ -453,6 +465,14 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
                                 <Copy size={12} />
                               </button>
                             )}
+                            <button
+                              onClick={(e) => { e.stopPropagation(); setOutreachLead(lead); }}
+                              className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-bold hover:bg-emerald-500/30 flex items-center gap-1 transition-all shrink-0"
+                              title="Criar abordagem personalizada para este lead com IA"
+                            >
+                              <MessageSquare size={11} className="text-emerald-400" />
+                              Abordagem
+                            </button>
                           </div>
                         </td>
                         <td className="py-4 px-4 text-center">
@@ -520,6 +540,15 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
                             >
                               <Sparkles size={11} className="text-gray-400" />
                               Prompt
+                            </button>
+
+                            <button
+                              onClick={() => setOutreachLead(lead)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-gradient-to-r from-emerald-500/20 to-teal-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/30 hover:scale-105 transition-all shadow-sm"
+                              title="Gerar Abordagens Hiper-Personalizadas com IA"
+                            >
+                              <MessageSquare size={11} className="text-emerald-400" />
+                              Abordagem IA
                             </button>
                           </div>
                         </td>
@@ -625,17 +654,10 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
         />
       )}
 
-      {promptLead && (
-        <BusinessPromptModal
-          lead={promptLead}
-          onClose={() => setPromptLead(null)}
-          onLeadUpdated={(updated) => {
-            setLeads(prev => prev.map(l => l.id === updated.id ? updated : l));
-            setPromptLead(updated);
-            if (builderLead && builderLead.id === updated.id) {
-              setBuilderLead(updated);
-            }
-          }}
+      {outreachLead && (
+        <LeadOutreachModal
+          lead={outreachLead}
+          onClose={() => setOutreachLead(null)}
         />
       )}
 
