@@ -19,7 +19,7 @@ import {
   CheckCircle, Zap, ShieldCheck, ChevronRight, Activity, Bell, Send,
   Target, BarChart2, MessageCircle, RefreshCcw, Trash2,
   Megaphone, Play, Square, Plus, PenLine, Copy, AlertTriangle, Shuffle,
-  Power, Rocket, RotateCcw, Pause, LayoutDashboard, PlusCircle, History, Mail, Settings, User, LogOut, Monitor, Gift, Sparkles, Loader2, Globe, BookOpen
+  Power, Rocket, RotateCcw, Pause, LayoutDashboard, PlusCircle, History, Mail, Settings, User, LogOut, Monitor, Gift, Sparkles, Loader2, Globe, BookOpen, Search
 } from 'lucide-react';
 
 export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }) {
@@ -947,162 +947,29 @@ function SdrCapture() {
 }
 
 function SdrCampaign({ setActiveTab }) {
-  const [templates, setTemplates] = useState([
-    { id: 1, name: '🎯 Curiosidade', text: '{saudacao}, tudo bem? {emoji_oi}\n\n{vi} a {empresa} {tempo} e fiquei curioso...\n\nVocês já pensaram em ter um sistema próprio pra receber clientes direto pelo Google sem depender de plataforma?\n\nTenho algo bem interessante pra te mostrar. Posso enviar?' },
-    { id: 2, name: '⭐ Elogio + Dor', text: '{saudacao}! {emoji_oi}\n\nParabéns pelo trabalho da {empresa}, vi que vocês têm ótimas avaliações!\n\nMas percebi que vocês ainda não têm um site/sistema próprio. Sabia que mais de 70% das pessoas desistem quando não encontram um site profissional?\n\nConsigo te mostrar uma prévia de como ficaria, sem compromisso. Posso enviar?' },
-    { id: 3, name: '📱 Salvar Contato', text: '{saudacao}, tudo bem? {emoji_oi}\n\nMeu nome é [SEU NOME] e eu trabalho criando sistemas digitais pra empresas como a {empresa}.\n\nSalva meu contato aí que vou te mandar uma prévia GRATUITA de como ficaria um sistema profissional com a cara de vocês.\n\nSe gostar, a gente conversa. Se não, sem problema! {emoji}' },
-    { id: 4, name: '🚀 Direto ao Ponto', text: 'Opa, beleza? {emoji_oi}\n\nVou ser direto: {vi} a {empresa} no Google e percebi uma oportunidade que vocês estão perdendo.\n\nConsigo montar uma prévia de site/sistema profissional pra vocês em 24h, de graça.\n\nSe fizer sentido a gente conversa. Quer ver?' },
-    { id: 5, name: '🏆 Prova Social', text: '{saudacao}! {emoji}\n\nEstou trabalhando com várias empresas de {nicho} aqui em {cidade} e os resultados têm sido incríveis.\n\nUm cliente meu que estava na mesma situação triplicou os contatos em 30 dias.\n\nPosso te mostrar como ficaria algo assim pra {empresa}? Monto uma prévia sem compromisso {emoji}' },
-  ]);
   const [leads, setLeads] = useState([]);
   const [selectedLeads, setSelectedLeads] = useState(new Set());
-  const [campaign, setCampaign] = useState({ isRunning: false, total: 0, sent: 0, failed: 0, skipped: 0, currentLead: null });
+  const [campaign, setCampaign] = useState({ isRunning: false, total: 0, sent: 0, failed: 0, skipped: 0, currentLead: null, actionLog: [] });
   const [settings, setSettings] = useState({ delayMin: 45, delayMax: 120, batchSize: 15, batchPause: 600 });
   const [attachPdf, setAttachPdf] = useState(true);
-  const [editingId, setEditingId] = useState(null);
-  const [editText, setEditText] = useState('');
-  const [editName, setEditName] = useState('');
-  const [showNewForm, setShowNewForm] = useState(false);
-  const [newName, setNewName] = useState('');
-  const [newText, setNewText] = useState('');
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [aiTone, setAiTone] = useState('consultivo');
 
-  // Integração com o Criador de Abordagens 4C
+  // Sub-Aba: Disparos Personalizados vs Criador de Abordagens 4C
   const [campaignSubTab, setCampaignSubTab] = useState('campanhas'); // 'campanhas' | 'criador_4c'
-  const [showOutreachPackModal, setShowOutreachPackModal] = useState(false);
-  const [isImportingPack, setIsImportingPack] = useState(false);
-  const [importPackSuccess, setImportPackSuccess] = useState('');
-  const [replaceExistingTemplates, setReplaceExistingTemplates] = useState(false);
 
-  const handleImport4cPack = async (offerType) => {
-    setIsImportingPack(true);
-    setImportPackSuccess('');
-    try {
-      const token = localStorage.getItem('sdr_jwt_token');
-      const res = await fetch('/api/whatsapp/templates/import-4c-pack', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          offerType,
-          replaceAll: replaceExistingTemplates
-        })
-      });
-      const data = await res.json();
-      if (data.success && data.data) {
-        setTemplates(data.data);
-        setImportPackSuccess(`✅ ${data.message || 'Pacote 4C importado com sucesso!'}`);
-        setTimeout(() => setImportPackSuccess(''), 6000);
-      } else {
-        alert('Erro ao importar pacote: ' + (data.error || 'Tente novamente'));
-      }
-    } catch (e) {
-      console.error(e);
-      alert('Erro de conexão ao importar pacote.');
-    }
-    setIsImportingPack(false);
-  };
+  // Configuração da Oferta Comercial (O que você vai vender)
+  const [offerType, setOfferType] = useState('site'); // 'site' | 'sistema' | 'automacao'
+  const [angle, setAngle] = useState('auto'); // 'auto' | 'direto' | 'google_maps' | 'demo_mobile' | 'consultivo'
+  const [salesperson, setSalesperson] = useState('Vitor Batista');
 
-  const [showAiGenerator, setShowAiGenerator] = useState(false);
-  const [aiModelMessage, setAiModelMessage] = useState('');
-  const [aiVibe, setAiVibe] = useState('');
-  const [aiCount, setAiCount] = useState(10);
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
-
-  const [showBatchForm, setShowBatchForm] = useState(false);
-  const [batchNiche, setBatchNiche] = useState('');
-  const [batchCount, setBatchCount] = useState(16);
-  const [batchSalesperson, setBatchSalesperson] = useState('Vitor Batista');
-  const [batchService, setBatchService] = useState('criação de sites modernos e estratégicos');
-  const [batchTone, setBatchTone] = useState('variado');
-  const [isGeneratingBatch, setIsGeneratingBatch] = useState(false);
-
-  const handleGenerateBatchAI = async () => {
-    if (!batchNiche.trim()) return alert('Por favor, informe o nicho (ex: Academia).');
-    setIsGeneratingBatch(true);
-    try {
-      const token = localStorage.getItem('sdr_jwt_token');
-      const res = await fetch('/api/ai/generate-batch-templates', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          niche: batchNiche,
-          count: batchCount,
-          salesperson: batchSalesperson,
-          service: batchService,
-          tone: batchTone
-        })
-      });
-      const data = await res.json();
-      if (data.success && data.templates) {
-        setTemplates(data.templates);
-        setShowBatchForm(false);
-        alert(`Sucesso! ${data.count} validações automáticas geradas e configuradas para a campanha.`);
-      } else if (data.error) {
-        alert("Erro ao gerar: " + data.error);
-      }
-    } catch(e) {
-      alert("Erro ao conectar com o servidor.");
-    }
-    setIsGeneratingBatch(false);
-  };
-
-  const handleGenerateVariations = async () => {
-    if (!aiModelMessage.trim()) return alert("Insira uma mensagem modelo.");
-    setIsGeneratingAi(true);
-    try {
-      const res = await fetch('/api/whatsapp/campaign/generate-templates', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ modelMessage: aiModelMessage, vibe: aiVibe, count: aiCount })
-      });
-      const data = await res.json();
-      if (data.templates) {
-        const novos = data.templates.map((txt, i) => ({
-          id: Date.now() + i,
-          name: `Variação IA ${i+1}`,
-          content: txt,
-          isActive: false
-        }));
-        saveTemplates([...templates, ...novos]);
-        alert(`Sucesso! ${data.templates.length} variações geradas como RASCUNHO.`);
-        setShowAiGenerator(false);
-        setAiModelMessage('');
-      } else {
-        alert(data.error || "Erro desconhecido");
-      }
-    } catch(e) {
-      alert("Erro ao conectar com servidor.");
-    }
-    setIsGeneratingAi(false);
-  };
-
-  const handleGenerateAI = async () => {
-    setIsGenerating(true);
-    try {
-      const res = await fetch('/api/ai/generate-template', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ tone: aiTone })
-      });
-      const data = await res.json();
-      if (data.template) {
-        setNewText(data.template);
-        if (!newName) setNewName(`Abordagem IA - ${aiTone.charAt(0).toUpperCase() + aiTone.slice(1)}`);
-      } else if (data.error) {
-        alert("Erro da IA: " + data.error);
-      }
-    } catch(e) {
-      alert("Erro de conexão com a IA.");
-    }
-    setIsGenerating(false);
-  };
+  // Mensagens Personalizadas por Estabelecimento { [leadId]: 'texto...' }
+  const [personalizedMessages, setPersonalizedMessages] = useState({});
+  const [isGeneratingPersonalized, setIsGeneratingPersonalized] = useState(false);
+  const [editingLeadId, setEditingLeadId] = useState(null);
+  const [editLeadText, setEditLeadText] = useState('');
+  const [regeneratingLeadId, setRegeneratingLeadId] = useState(null);
+  const [copiedLeadId, setCopiedLeadId] = useState(null);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterMode, setFilterMode] = useState('all'); // 'all' | 'selected' | 'ready' | 'pending'
 
   useEffect(() => {
     fetch('/api/leads?t=' + Date.now()).then(r => r.json()).then(j => { 
@@ -1118,7 +985,6 @@ function SdrCampaign({ setActiveTab }) {
         }
       }
     }).catch(() => {});
-    fetch('/api/whatsapp/templates').then(r => r.json()).then(j => { if (j.data?.length) setTemplates(j.data); }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -1130,27 +996,22 @@ function SdrCampaign({ setActiveTab }) {
     return () => clearInterval(interval);
   }, [campaign.isRunning]);
 
-  const saveTemplates = (newList) => { setTemplates(newList); fetch('/api/whatsapp/templates', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ templates: newList }) }).catch(() => {}); };
-  const toggleLead = (id) => { setSelectedLeads(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; }); };
-  const selectAll = () => { const valid = leads.filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5); setSelectedLeads(new Set(valid.map(l => l.id))); };
-
-  const startCampaign = async () => {
-    const selected = leads.filter(l => selectedLeads.has(l.id) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5);
-    const activeTemplates = templates.filter(t => t.isActive !== false);
-    const tpls = activeTemplates.map(t => t.content || t.text).filter(Boolean);
-    if (!selected.length) return alert('Selecione pelo menos um lead.');
-    if (!tpls.length) return alert('Ative pelo menos um template para iniciar.');
-    if (!window.confirm(`Iniciar campanha para ${selected.length} leads com ${activeTemplates.length} templates?\n\nDelay: ${settings.delayMin}-${settings.delayMax}s\nLote: ${settings.batchSize} mensagens\nPausa entre lotes: ${Math.floor(settings.batchPause/60)} min`)) return;
-
-    try {
-      const res = await fetch('/api/whatsapp/campaign/start', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ leads: selected, templates: tpls, attachPdf, ...settings }) });
-      const data = await res.json();
-      if (data.error) return alert('Erro: ' + data.error);
-      setCampaign({ isRunning: true, total: selected.length, sent: 0, failed: 0, skipped: 0, currentLead: null });
-    } catch (e) { alert('Erro ao conectar com o servidor.'); }
+  const toggleLead = (id) => { 
+    setSelectedLeads(prev => { 
+      const n = new Set(prev); 
+      n.has(id) ? n.delete(id) : n.add(id); 
+      return n; 
+    }); 
   };
 
-  const stopCampaign = async () => { try { await fetch('/api/whatsapp/campaign/stop', { method: 'POST' }); } catch (e) {} };
+  const selectAll = () => { 
+    const valid = leads.filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5); 
+    setSelectedLeads(new Set(valid.map(l => l.id))); 
+  };
+
+  const clearSelection = () => {
+    setSelectedLeads(new Set());
+  };
 
   const handleDeleteAll = async () => {
     if (leads.length === 0) return;
@@ -1162,27 +1023,184 @@ function SdrCampaign({ setActiveTab }) {
     }
     setLeads([]);
     setSelectedLeads(new Set());
+    setPersonalizedMessages({});
+  };
+
+  // Geração em lote de abordagens personalizadas para cada estabelecimento selecionado
+  const handleGenerateBatchPersonalized = async () => {
+    const selected = leads.filter(l => selectedLeads.has(l.id) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5);
+    if (!selected.length) return alert('Selecione pelo menos um estabelecimento para gerar as abordagens personalizadas.');
+
+    setIsGeneratingPersonalized(true);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      const res = await fetch('/api/ai/generate-campaign-personalized-messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          leads: selected,
+          offerType,
+          angle,
+          salesperson
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.messages) {
+        setPersonalizedMessages(prev => ({ ...prev, ...data.messages }));
+        alert(`✅ Sucesso! ${Object.keys(data.messages).length} mensagens únicas geradas e personalizadas para cada estabelecimento.`);
+      } else {
+        alert('Erro ao gerar: ' + (data.error || 'Tente novamente'));
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Erro de conexão ao gerar abordagens com IA.');
+    }
+    setIsGeneratingPersonalized(false);
+  };
+
+  // Regenerar abordagem com IA para 1 lead específico
+  const handleRegenerateSingleLead = async (lead) => {
+    setRegeneratingLeadId(lead.id);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      const res = await fetch('/api/ai/regenerate-lead-message', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          lead,
+          offerType,
+          angle,
+          salesperson
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.message) {
+        setPersonalizedMessages(prev => ({ ...prev, [lead.id]: data.message }));
+      } else {
+        alert('Erro ao regenerar: ' + (data.error || 'Tente novamente'));
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    setRegeneratingLeadId(null);
+  };
+
+  const handleStartEdit = (leadId, currentText) => {
+    setEditingLeadId(leadId);
+    setEditLeadText(currentText || '');
+  };
+
+  const handleSaveEdit = (leadId) => {
+    setPersonalizedMessages(prev => ({ ...prev, [leadId]: editLeadText.trim() }));
+    setEditingLeadId(null);
+  };
+
+  const handleCopyText = (leadId, text) => {
+    if (!text) return;
+    navigator.clipboard.writeText(text);
+    setCopiedLeadId(leadId);
+    setTimeout(() => setCopiedLeadId(null), 2500);
+  };
+
+  const startCampaign = async () => {
+    const selected = leads.filter(l => selectedLeads.has(l.id) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5);
+    if (!selected.length) return alert('Selecione pelo menos um estabelecimento com WhatsApp válido.');
+
+    const leadsToSend = selected.map(lead => ({
+      ...lead,
+      personalizedMessage: personalizedMessages[lead.id] || ''
+    }));
+
+    const countReady = leadsToSend.filter(l => l.personalizedMessage).length;
+    const countPending = leadsToSend.length - countReady;
+
+    const confirmMsg = countPending > 0
+      ? `Iniciar campanha personalizada para ${leadsToSend.length} estabelecimentos?\n\n• ${countReady} mensagens já personalizadas com IA.\n• ${countPending} serão geradas automaticamente no envio para cada empresa (Framework 4C).\n\nDelay: ${settings.delayMin}-${settings.delayMax}s | Lote: ${settings.batchSize} msgs`
+      : `Iniciar disparo de ${leadsToSend.length} mensagens 100% personalizadas por IA?\n\nCada estabelecimento receberá uma mensagem única e individual!\n\nDelay: ${settings.delayMin}-${settings.delayMax}s | Lote: ${settings.batchSize} msgs`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      const res = await fetch('/api/whatsapp/campaign/start', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          leads: leadsToSend,
+          offerType,
+          angle,
+          salesperson,
+          attachPdf,
+          ...settings
+        })
+      });
+      const data = await res.json();
+      if (data.error) return alert('Erro: ' + data.error);
+      setCampaign({ isRunning: true, total: selected.length, sent: 0, failed: 0, skipped: 0, currentLead: null, actionLog: [] });
+    } catch (e) {
+      alert('Erro ao conectar com o servidor.');
+    }
+  };
+
+  const stopCampaign = async () => {
+    try { 
+      await fetch('/api/whatsapp/campaign/stop', { method: 'POST' }); 
+    } catch (e) {}
   };
 
   const progress = campaign.total > 0 ? Math.round(((campaign.sent + campaign.failed + campaign.skipped) / campaign.total) * 100) : 0;
 
+  // Filtragem de Leads
+  const filteredLeads = leads
+    .filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5)
+    .filter(l => {
+      if (filterMode === 'selected') return selectedLeads.has(l.id);
+      if (filterMode === 'ready') return selectedLeads.has(l.id) && Boolean(personalizedMessages[l.id]);
+      if (filterMode === 'pending') return selectedLeads.has(l.id) && !personalizedMessages[l.id];
+      return true;
+    })
+    .filter(l => {
+      if (!searchTerm.trim()) return true;
+      const term = searchTerm.toLowerCase();
+      return (l.nome && l.nome.toLowerCase().includes(term)) ||
+             (l.nicho && l.nicho.toLowerCase().includes(term)) ||
+             (l.cidade && l.cidade.toLowerCase().includes(term));
+    })
+    .sort((a, b) => {
+      const aSelected = selectedLeads.has(a.id) ? 1 : 0;
+      const bSelected = selectedLeads.has(b.id) ? 1 : 0;
+      return bSelected - aSelected;
+    });
+
+  const selectedCount = selectedLeads.size;
+  const countWithCustomMsg = Array.from(selectedLeads).filter(id => Boolean(personalizedMessages[id])).length;
+
   return (
     <div className="animate-fade-in space-y-6">
       {/* Header com Navegação de Sub-Abas em Campanhas Automáticas */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4 mb-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4 mb-2">
         <div>
           <h1 className="text-3xl font-bold text-white mb-1 flex items-center gap-3">
-            <Megaphone className="text-emerald-400" /> Campanhas Automáticas
+            <Megaphone className="text-emerald-400" /> Campanhas de Abordagem Personalizada
           </h1>
           <p className="text-gray-400 text-sm">
             {campaignSubTab === 'campanhas' 
-              ? 'Envie mensagens humanizadas com rotação automática de templates para evitar bloqueios do WhatsApp.'
-              : 'Gere abordagens consultivas com o Framework 4C e envie direto para os modelos da sua campanha.'}
+              ? 'Cada estabelecimento comercial recebe uma abordagem 100% individualizada com IA (Framework 4C: Contexto, Interesse, Conexão e CTA).'
+              : 'Estúdio de Criação de Abordagens 4C com roteiros em áudio e ofertas sob medida.'}
           </p>
         </div>
 
         {/* Alternador de Sub-Aba: Campanhas vs Criador de Abordagens */}
-        <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-2xl border border-white/10">
+        <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-2xl border border-white/10 shrink-0">
           <button
             type="button"
             onClick={() => setCampaignSubTab('campanhas')}
@@ -1192,7 +1210,7 @@ function SdrCampaign({ setActiveTab }) {
                 : 'text-gray-400 hover:text-white hover:bg-white/5'
             }`}
           >
-            <Megaphone size={14} /> Disparos & Templates
+            <Megaphone size={14} /> Disparos Personalizados por Estabelecimento
           </button>
 
           <button
@@ -1206,7 +1224,7 @@ function SdrCampaign({ setActiveTab }) {
           >
             <Sparkles size={14} className="text-amber-300" /> Criador de Abordagens 4C
             <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-200 border border-purple-500/30 uppercase font-extrabold">
-              Ofertas
+              Estúdio
             </span>
           </button>
         </div>
@@ -1216,577 +1234,592 @@ function SdrCampaign({ setActiveTab }) {
         <SdrOutreachStudio setActiveTab={setActiveTab} />
       ) : (
         <>
-      {/* Campaign Progress */}
-      {(campaign.isRunning || (campaign.actionLog && campaign.actionLog.length > 0)) && (
-        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-6 relative overflow-hidden">
-          <div className="absolute top-0 left-0 h-1 bg-emerald-500 transition-all duration-500" style={{width: `${progress}%`}}></div>
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="font-bold text-emerald-400 flex items-center gap-2"><RefreshCcw size={16} className="animate-spin" /> {campaign.isRunning ? 'Campanha em Andamento' : 'Logs da Última Campanha'}</h3>
-            {campaign.isRunning && <button onClick={stopCampaign} className="px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg text-sm font-bold hover:bg-red-500 hover:text-white transition-colors flex items-center gap-2"><Square size={14} /> Parar</button>}
-          </div>
-          <div className="grid grid-cols-5 gap-4 text-center">
-            <div><p className="text-2xl font-bold text-white">{progress}%</p><p className="text-xs text-gray-400">Progresso</p></div>
-            <div><p className="text-2xl font-bold text-emerald-400">{campaign.sent}</p><p className="text-xs text-gray-400">Enviadas</p></div>
-            <div><p className="text-2xl font-bold text-red-400">{campaign.failed}</p><p className="text-xs text-gray-400">Falhas</p></div>
-            <div><p className="text-2xl font-bold text-yellow-400">{campaign.skipped}</p><p className="text-xs text-gray-400">Puladas</p></div>
-            <div><p className="text-sm font-bold text-white truncate">{campaign.currentLead || '...'}</p><p className="text-xs text-gray-400">Lead Atual</p></div>
-          </div>
-          
-          {/* Action Log Real-time */}
-          {campaign.actionLog && campaign.actionLog.length > 0 && (
-            <div className="mt-6 pt-4 border-t border-emerald-500/20">
-              <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-3">Logs de Disparo em Tempo Real</h4>
-              <div className="bg-black/40 rounded-lg p-3 max-h-40 overflow-y-auto space-y-2 font-mono text-[11px] custom-scrollbar">
-                {campaign.actionLog.map((log, i) => (
-                  <div key={i} className="flex items-center justify-between border-b border-white/5 pb-2 last:border-0 last:pb-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-gray-500">[{log.time}]</span>
-                      <span className="text-white truncate max-w-[200px]">{log.lead}</span>
-                    </div>
-                    <span className={`px-2 py-0.5 rounded font-bold ${log.status === 'Enviada' ? 'bg-emerald-500/20 text-emerald-400' : log.status === 'Falha' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'}`}>
-                      {log.status}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-        {/* Templates */}
-        <div className="xl:col-span-2 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-bold text-white flex items-center gap-2">
-              <Shuffle size={18} className="text-blue-400" /> Modelos de Mensagem <span className="text-xs text-gray-500 font-normal">({templates.length} variações)</span>
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <button 
-                onClick={() => { setShowOutreachPackModal(!showOutreachPackModal); setShowBatchForm(false); setShowNewForm(false); setShowAiGenerator(false); }} 
-                className="px-3 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-lg text-sm font-bold shadow-lg shadow-purple-600/25 flex items-center gap-1.5 transition-all"
-                title="Importar pacotes de abordagens 4C (Site, Sistema ou Automação)"
-              >
-                <Sparkles size={14} className="text-amber-300" /> Pacotes 4C (Ofertas)
-              </button>
-              <button 
-                onClick={() => setCampaignSubTab('criador_4c')} 
-                className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-all"
-                title="Abrir o Criador de Abordagens para personalizar leads específicos"
-              >
-                <Target size={14} className="text-purple-400" /> Criador de Abordagens
-              </button>
-              {templates.length > 0 && (
-                <button 
-                  onClick={() => {
-                    if (window.confirm('Tem certeza que deseja apagar TODAS as mensagens da campanha?')) {
-                      saveTemplates([]);
-                    }
-                  }} 
-                  className="px-3 py-1.5 bg-red-500/10 text-red-400 border border-red-500/20 rounded-lg text-sm font-bold hover:bg-red-500 hover:text-white transition-colors flex items-center gap-1.5 shadow-[0_0_10px_rgba(239,68,68,0.1)]"
-                >
-                  <Trash2 size={14} /> Limpar Tudo
-                </button>
-              )}
-              <button 
-                onClick={() => { setShowBatchForm(!showBatchForm); setShowNewForm(false); setShowAiGenerator(false); setShowOutreachPackModal(false); }} 
-                className="px-3 py-1.5 bg-purple-500/20 text-purple-400 border border-purple-500/30 rounded-lg text-sm font-bold hover:bg-purple-500 hover:text-white transition-colors flex items-center gap-1.5 shadow-[0_0_10px_rgba(168,85,247,0.1)]"
-              >
-                <Bot size={14} /> Gerar em Massa (IA)
-              </button>
-              <button 
-                onClick={() => { setShowAiGenerator(!showAiGenerator); setShowBatchForm(false); setShowNewForm(false); setShowOutreachPackModal(false); }} 
-                className="px-3 py-1.5 bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 rounded-lg text-sm font-bold hover:bg-indigo-500 hover:text-white transition-colors flex items-center gap-1.5 shadow-[0_0_10px_rgba(99,102,241,0.1)]"
-              >
-                <Bot size={14} /> Variações (IA)
-              </button>
-              <button 
-                onClick={() => { setShowNewForm(!showNewForm); setShowBatchForm(false); setShowAiGenerator(false); setShowOutreachPackModal(false); }} 
-                className="px-3 py-1.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg text-sm font-bold hover:bg-blue-500 hover:text-white transition-colors flex items-center gap-1"
-              >
-                <Plus size={14} /> Novo
-              </button>
-            </div>
-          </div>
-
-          {/* Notificação de Sucesso ao Importar Pacote 4C */}
-          {importPackSuccess && (
-            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-xs text-emerald-400 font-bold flex items-center gap-2 animate-fade-in">
-              <CheckCircle size={16} />
-              {importPackSuccess}
-            </div>
-          )}
-
-          {/* Painel Integrado: Pacotes 4C do Criador de Abordagens */}
-          {showOutreachPackModal && (
-            <div className="bg-gradient-to-br from-[#12121c] to-[#0a0a10] border border-purple-500/30 rounded-2xl p-5 shadow-2xl space-y-4 animate-fade-in">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                <div className="flex items-center gap-2">
-                  <Sparkles size={20} className="text-amber-400" />
-                  <div>
-                    <h4 className="font-bold text-base text-white">Importar Pacotes Validados do Criador de Abordagens (4C)</h4>
-                    <p className="text-xs text-gray-400">Escolha o produto/serviço que deseja vender nesta campanha. Os modelos já vêm com rotação anti-ban e variáveis dinâmicas.</p>
-                  </div>
-                </div>
-                <button onClick={() => setShowOutreachPackModal(false)} className="text-gray-400 hover:text-white text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10">✕ Fechar</button>
-              </div>
-
-              {/* Opção Substituir ou Somar */}
-              <div className="flex items-center gap-2 text-xs text-gray-300 bg-white/[0.03] p-2.5 rounded-xl border border-white/5">
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input
-                    type="checkbox"
-                    checked={replaceExistingTemplates}
-                    onChange={e => setReplaceExistingTemplates(e.target.checked)}
-                    className="rounded border-white/20 bg-black/50 text-purple-600 focus:ring-0"
-                  />
-                  <span>Substituir os modelos existentes desta campanha pelos novos (se desmarcado, ele adiciona aos atuais)</span>
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                {/* Pacote 1: Sites */}
-                <div className="bg-black/40 border border-emerald-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-emerald-500/60 transition-all">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-                        <Globe size={15} /> 1. Venda de Sites
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">4 Modelos</span>
-                    </div>
-                    <h5 className="text-sm font-bold text-white">Presença Google & Celular</h5>
-                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                      Foco em converter quem pesquisa no Google pelo celular, site rápido de 3s e botão direto de WhatsApp.
-                    </p>
-                    <ul className="text-[11px] text-gray-400 mt-2 space-y-1">
-                      <li>• Curta & Direta Anti-Ban</li>
-                      <li>• Elogio do Maps & Autoridade</li>
-                      <li>• Demonstração Pronta de 1min</li>
-                      <li>• Consultiva Frente dos Concorrentes</li>
-                    </ul>
-                  </div>
-                  <button
-                    disabled={isImportingPack}
-                    onClick={() => handleImport4cPack('site')}
-                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5"
-                  >
-                    {isImportingPack ? <RefreshCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                    Importar Pacote de Sites
+          {/* Campaign Progress & Real-time Logs */}
+          {(campaign.isRunning || (campaign.actionLog && campaign.actionLog.length > 0)) && (
+            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-6 relative overflow-hidden animate-fade-in shadow-2xl">
+              <div className="absolute top-0 left-0 h-1.5 bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500" style={{width: `${progress}%`}}></div>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="font-bold text-emerald-400 flex items-center gap-2">
+                  <RefreshCcw size={16} className={campaign.isRunning ? "animate-spin" : ""} /> 
+                  {campaign.isRunning ? 'Campanha em Disparo Ativo' : 'Resultado da Última Campanha'}
+                </h3>
+                {campaign.isRunning && (
+                  <button onClick={stopCampaign} className="px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 rounded-xl text-xs font-bold hover:bg-red-500 hover:text-white transition-colors flex items-center gap-2">
+                    <Square size={14} /> Interromper
                   </button>
-                </div>
-
-                {/* Pacote 2: Sistemas */}
-                <div className="bg-black/40 border border-blue-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-blue-500/60 transition-all">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-blue-400 flex items-center gap-1.5">
-                        <LayoutDashboard size={15} /> 2. Venda de Sistemas
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">4 Modelos</span>
-                    </div>
-                    <h5 className="text-sm font-bold text-white">Gestão & Agendamento</h5>
-                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                      Foco em agendamento online automático 24h, fim do papel/WhatsApp manual e lembretes que zeram faltas.
-                    </p>
-                    <ul className="text-[11px] text-gray-400 mt-2 space-y-1">
-                      <li>• Curta Gestão & Zera Faltas</li>
-                      <li>• Fim do Caderno & WhatsApp</li>
-                      <li>• Demonstração do Painel Mobile</li>
-                      <li>• Consultiva de Produtividade</li>
-                    </ul>
-                  </div>
-                  <button
-                    disabled={isImportingPack}
-                    onClick={() => handleImport4cPack('sistema')}
-                    className="w-full py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 flex items-center justify-center gap-1.5"
-                  >
-                    {isImportingPack ? <RefreshCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                    Importar Pacote de Sistemas
-                  </button>
-                </div>
-
-                {/* Pacote 3: Automação */}
-                <div className="bg-black/40 border border-purple-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-purple-500/60 transition-all">
-                  <div>
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold text-purple-400 flex items-center gap-1.5">
-                        <Bot size={15} /> 3. Venda de Automação
-                      </span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold">4 Modelos</span>
-                    </div>
-                    <h5 className="text-sm font-bold text-white">Atendente IA no Zap 24h</h5>
-                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                      Foco em resposta em 3 segundos nos fins de semana e noites, triagem de orçamentos e qualificação automática.
-                    </p>
-                    <ul className="text-[11px] text-gray-400 mt-2 space-y-1">
-                      <li>• Resposta em 3s à Noite e FDS</li>
-                      <li>• Atendimento Imediato Anti-Perda</li>
-                      <li>• Triagem de Orçamentos 24/7</li>
-                      <li>• Consultiva Conversão Imediata</li>
-                    </ul>
-                  </div>
-                  <button
-                    disabled={isImportingPack}
-                    onClick={() => handleImport4cPack('automacao')}
-                    className="w-full py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center justify-center gap-1.5"
-                  >
-                    {isImportingPack ? <RefreshCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
-                    Importar Pacote de Automação
-                  </button>
-                </div>
+                )}
               </div>
-            </div>
-          )}
-
-          {showBatchForm && (
-            <div className="bg-white/5 border border-white/10 rounded-2xl p-5 flex flex-column gap-4">
-              <div className="flex items-center gap-2 pb-2 border-b border-white/10">
-                <Bot size={18} className="text-primary" />
-                <h4 className="font-bold text-sm text-primary">Criar Múltiplas Validações Automáticas (IA)</h4>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-center">
+                <div className="bg-black/30 p-3 rounded-xl border border-white/5"><p className="text-2xl font-bold text-white">{progress}%</p><p className="text-xs text-gray-400">Progresso</p></div>
+                <div className="bg-black/30 p-3 rounded-xl border border-white/5"><p className="text-2xl font-bold text-emerald-400">{campaign.sent}</p><p className="text-xs text-gray-400">Enviadas</p></div>
+                <div className="bg-black/30 p-3 rounded-xl border border-white/5"><p className="text-2xl font-bold text-red-400">{campaign.failed}</p><p className="text-xs text-gray-400">Falhas</p></div>
+                <div className="bg-black/30 p-3 rounded-xl border border-white/5"><p className="text-2xl font-bold text-yellow-400">{campaign.skipped}</p><p className="text-xs text-gray-400">Puladas</p></div>
+                <div className="bg-black/30 p-3 rounded-xl border border-white/5 col-span-2 md:col-span-1"><p className="text-sm font-bold text-white truncate">{campaign.currentLead || '...'}</p><p className="text-xs text-gray-400">Estabelecimento Atual</p></div>
               </div>
               
-              <div className="grid-2">
-                <div>
-                  <label className="text-xs text-muted font-bold mb-2" style={{ display: 'block' }}>🎯 Nicho / Segmento do Lead</label>
-                  <input 
-                    value={batchNiche} 
-                    onChange={e => setBatchNiche(e.target.value)} 
-                    placeholder="Ex: Academia de Crossfit, Restaurante de Sushi, Imobiliária" 
-                    className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" 
-                  />
-                </div>
-                <div>
-                  <label className="text-xs text-muted font-bold mb-2" style={{ display: 'block' }}>👤 Nome do Vendedor (Remetente)</label>
-                  <input 
-                    value={batchSalesperson} 
-                    onChange={e => setBatchSalesperson(e.target.value)} 
-                    placeholder="Ex: Vitor Batista" 
-                    className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" 
-                  />
-                </div>
-              </div>
-
-              <div className="grid-2">
-                <div>
-                  <label className="text-xs text-muted font-bold mb-2" style={{ display: 'block' }}>⚙️ Produto / Oferta Comercial (Framework 4C)</label>
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {[
-                      { label: '🌐 Site Profissional', value: 'criação de site moderno com botão direto para o WhatsApp e presença no Google' },
-                      { label: '💻 Sistema / Agenda', value: 'sistema de gestão e agendamento online sob medida no celular' },
-                      { label: '🤖 Automação IA 24h', value: 'atendente inteligente com IA no WhatsApp que responde em 3 segundos 24h por dia' }
-                    ].map(opt => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => setBatchService(opt.value)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
-                          batchService === opt.value
-                            ? 'bg-purple-600/30 border-purple-500 text-purple-200'
-                            : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
+              {campaign.actionLog && campaign.actionLog.length > 0 && (
+                <div className="mt-5 pt-4 border-t border-emerald-500/20">
+                  <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2.5">Feed de Envios em Tempo Real</h4>
+                  <div className="bg-black/50 rounded-xl p-3 max-h-36 overflow-y-auto space-y-1.5 font-mono text-xs custom-scrollbar">
+                    {campaign.actionLog.map((log, i) => (
+                      <div key={i} className="flex items-center justify-between border-b border-white/5 pb-1.5 last:border-0 last:pb-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-500">[{log.time}]</span>
+                          <span className="text-white truncate max-w-[260px] font-semibold">{log.lead}</span>
+                        </div>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${log.status.includes('Enviada') ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : log.status === 'Falha' ? 'bg-red-500/20 text-red-400 border border-red-500/30' : 'bg-yellow-500/20 text-yellow-400 border border-yellow-500/30'}`}>
+                          {log.status}
+                        </span>
+                      </div>
                     ))}
                   </div>
-                  <input 
-                    value={batchService} 
-                    onChange={e => setBatchService(e.target.value)} 
-                    placeholder="Ex: criação de sites modernos e estratégicos" 
-                    className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white w-full" 
-                  />
                 </div>
-                <div>
-                  <label className="text-xs text-muted font-bold mb-2" style={{ display: 'block' }}>🔢 Quantidade de Mensagens Únicas (Validações)</label>
-                  <div className="flex gap-2">
-                    {[10, 25, 50, 100].map(c => (
-                      <button
-                        key={c}
-                        type="button"
-                        onClick={() => setBatchCount(c)}
-                        className={`flex-1 btn btn-sm ${batchCount === c ? 'btn-primary' : 'btn-secondary'}`}
-                      >
-                        {c}
-                      </button>
-                    ))}
-                    <input 
-                      type="number" 
-                      value={batchCount} 
-                      onChange={e => setBatchCount(Math.min(100, Math.max(1, parseInt(e.target.value) || 1)))} 
-                      className="bg-black/30 border border-white/10 rounded-lg px-2 text-center text-sm text-white" 
-                      style={{ width: '70px' }}
-                      min={1}
-                      max={100}
-                    />
-                  </div>
-                  <p className="text-[10px] text-gray-500 mt-1">Máximo: 100 variações por geração</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 mb-4 mt-4">
-                <div>
-                  <label className="text-xs text-purple-300 font-bold mb-2 flex items-center gap-1.5" style={{ display: 'block' }}>
-                    🎭 Tom / Estilo da Mensagem
-                  </label>
-                  <select 
-                    value={batchTone} 
-                    onChange={e => setBatchTone(e.target.value)} 
-                    className="w-full bg-black/50 border border-purple-500/30 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-purple-500"
-                  >
-                    <option value="variado">Variado (Recomendado - Mescla abordagens)</option>
-                    <option value="agressivo">Agressivo (Direto ao ponto, focado na venda)</option>
-                    <option value="curioso">Curioso (Gera curiosidade antes de oferecer)</option>
-                    <option value="consultivo">Consultivo (Foco em ajudar e empatia)</option>
-                    <option value="amigável">Amigável e Casual (Super informal)</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="flex gap-3 pt-2">
-                <button 
-                  onClick={handleGenerateBatchAI} 
-                  disabled={isGeneratingBatch} 
-                  className="flex-1 btn btn-primary flex items-center justify-center gap-2 disabled-opacity-50"
-                  style={{ background: isGeneratingBatch ? 'rgba(255,255,255,0.05)' : undefined }}
-                >
-                  {isGeneratingBatch ? <RefreshCcw size={14} className="animate-spin" /> : <Bot size={14} />}
-                  {isGeneratingBatch ? `Gerando ${batchCount} mensagens com IA (aguarde)...` : `Gerar ${batchCount} Mensagens Anti-Ban no Automático`}
-                </button>
-                <button 
-                  onClick={() => setShowBatchForm(false)} 
-                  className="btn btn-secondary"
-                >
-                  Cancelar
-                </button>
-              </div>
-            </div>
-          )}
-
-          {showAiGenerator && (
-            <div className="bg-indigo-500/10 border border-indigo-500/30 rounded-xl p-4 mb-4 space-y-3 shadow-[0_0_15px_rgba(99,102,241,0.05)]">
-              <div className="flex items-center gap-2 text-indigo-400 mb-2">
-                <Bot size={18} /> <h4 className="font-bold">Gerador de Variações B2B</h4>
-              </div>
-              <textarea value={aiModelMessage} onChange={e => setAiModelMessage(e.target.value)} rows={3} placeholder="Sua mensagem modelo..." className="w-full bg-black/50 border border-indigo-500/20 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500 resize-none" />
-              <input value={aiVibe} onChange={e => setAiVibe(e.target.value)} placeholder="Direcionamento/Vibe (ex: gere curiosidade sobre delivery)" className="w-full bg-black/50 border border-indigo-500/20 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-indigo-500" />
-              <div className="flex gap-4 items-center">
-                <label className="text-sm text-gray-400">Quantidade (até 100):</label>
-                <input type="number" min="1" max="100" value={aiCount} onChange={e => setAiCount(e.target.value)} className="w-20 bg-black/50 border border-indigo-500/20 rounded-lg px-3 py-1 text-sm text-white focus:outline-none focus:border-indigo-500" />
-              </div>
-              <div className="flex gap-2 pt-2">
-                <button onClick={handleGenerateVariations} disabled={isGeneratingAi} className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg text-sm font-bold flex items-center gap-2 transition-colors">
-                  {isGeneratingAi ? <><Loader2 size={16} className="animate-spin" /> Gerando...</> : <><Sparkles size={16} /> Gerar Variações</>}
-                </button>
-                <button onClick={() => setShowAiGenerator(false)} className="px-4 py-2 bg-white/5 text-gray-400 rounded-lg text-sm hover:bg-white/10 transition-colors">Cancelar</button>
-              </div>
-            </div>
-          )}
-
-          {showNewForm && (
-            <div className="bg-white/5 border border-blue-500/30 rounded-xl p-4 mb-4 space-y-3">
-              <div className="flex gap-2 mb-2 p-3 bg-purple-500/10 rounded-lg border border-purple-500/20 items-end">
-                <div className="flex-1">
-                  <label className="text-xs text-purple-300 font-bold mb-1 block">🪄 Gerador com Inteligência Artificial</label>
-                  <select value={aiTone} onChange={e => setAiTone(e.target.value)} className="w-full bg-black/50 border border-purple-500/30 rounded-lg px-3 py-1.5 text-sm text-white focus:outline-none">
-                    <option value="consultivo">Especialista (Consultivo e Empático)</option>
-                    <option value="agressivo">Direto ao Ponto (Focado em Resultado)</option>
-                    <option value="curioso">Curto e Curioso (Gera Respostas)</option>
-                    <option value="amigavel">Amigável e Casual</option>
-                  </select>
-                </div>
-                <button onClick={handleGenerateAI} disabled={isGenerating} className="px-4 py-1.5 h-[34px] bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-colors shadow-[0_0_15px_rgba(168,85,247,0.4)] flex items-center gap-2">
-                  {isGenerating ? <RefreshCcw size={14} className="animate-spin" /> : <Bot size={14} />}
-                  {isGenerating ? 'Gerando...' : 'Criar Abordagem Única'}
-                </button>
-              </div>
-              <input value={newName} onChange={e => setNewName(e.target.value)} placeholder="Nome do modelo (ex: Acompanhamento)" className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500" />
-              <textarea value={newText} onChange={e => setNewText(e.target.value)} placeholder="Texto da mensagem... Use {saudacao}, {nome}, {empresa}, {emoji}, etc." rows={5} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 resize-none" />
-              <p className="text-xs text-gray-400">Dica Anti-Ban: Use Spintax para variar o texto automaticamente. Ex: <span className="text-blue-400 font-mono">{`{Oi|Olá|Opa}`}</span> {`{nome}`}, <span className="text-blue-400 font-mono">{`{tudo bem?|como vai?}`}</span></p>
-              <div className="flex gap-2">
-                <button onClick={() => { if(!newName.trim()||!newText.trim()) return; const nt = [...templates, { id: Date.now(), name: newName, content: newText }]; saveTemplates(nt); setNewName(''); setNewText(''); setShowNewForm(false); }} className="px-4 py-2 bg-blue-500 text-white rounded-lg text-sm font-bold">Salvar</button>
-                <button onClick={() => setShowNewForm(false)} className="px-4 py-2 bg-white/10 text-gray-400 rounded-lg text-sm">Cancelar</button>
-              </div>
-            </div>
-          )}
-
-          {templates.map((t) => (
-            <div key={t.id} className="bg-white/5 border border-white/10 rounded-xl p-4 group hover:border-white/20 transition-colors">
-              {editingId === t.id ? (
-                <div className="space-y-3">
-                  <input value={editName} onChange={e => setEditName(e.target.value)} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500" />
-                  <textarea value={editText} onChange={e => setEditText(e.target.value)} rows={6} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-blue-500 resize-none font-mono" />
-                  <p className="text-xs text-gray-400">Dica Anti-Ban: Use Spintax para variar o texto automaticamente. Ex: <span className="text-emerald-400 font-mono">{`{Oi|Olá|Opa}`}</span> {`{nome}`}, <span className="text-emerald-400 font-mono">{`{tudo bem?|como vai?}`}</span></p>
-                  <div className="flex gap-2">
-                    <button onClick={() => { const nt = templates.map(x => x.id === t.id ? {...x, name: editName, content: editText} : x); saveTemplates(nt); setEditingId(null); }} className="px-3 py-1.5 bg-emerald-500 text-white rounded-lg text-xs font-bold">Salvar</button>
-                    <button onClick={() => setEditingId(null)} className="px-3 py-1.5 bg-white/10 text-gray-400 rounded-lg text-xs">Cancelar</button>
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center justify-between mb-2">
-                    <div className="flex items-center gap-3">
-                      <button onClick={() => saveTemplates(templates.map(x => x.id === t.id ? {...x, isActive: x.isActive === false ? true : false} : x))} className={`w-9 h-5 rounded-full relative transition-colors shrink-0 ${t.isActive !== false ? 'bg-emerald-500' : 'bg-gray-600'}`}>
-                        <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform ${t.isActive !== false ? 'translate-x-4' : ''}`} />
-                      </button>
-                      <h4 className="font-bold text-white text-sm break-all">{t.name}</h4>
-                      <span className={`text-[10px] px-1.5 py-0.5 rounded-full uppercase tracking-wider shrink-0 ${t.isActive !== false ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-500/20 text-gray-400'}`}>
-                        {t.isActive !== false ? 'Ativo' : 'Rascunho'}
-                      </span>
-                    </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => { setEditingId(t.id); setEditName(t.name); setEditText(t.content || t.text); }} className="p-1.5 bg-white/10 rounded-lg hover:bg-blue-500 transition-colors"><PenLine size={12} /></button>
-                      <button onClick={() => { navigator.clipboard.writeText(t.content || t.text); }} className="p-1.5 bg-white/10 rounded-lg hover:bg-blue-500 transition-colors"><Copy size={12} /></button>
-                      <button onClick={() => { if (window.confirm('Excluir este modelo?')) saveTemplates(templates.filter(x => x.id !== t.id)); }} className="p-1.5 bg-white/10 rounded-lg hover:bg-red-500 transition-colors"><Trash2 size={12} /></button>
-                    </div>
-                  </div>
-                  <pre className="text-xs text-gray-400 whitespace-pre-wrap font-sans leading-relaxed max-h-32 overflow-y-auto">{t.content || t.text}</pre>
-                </>
               )}
             </div>
-          ))}
-        </div>
+          )}
 
-        {/* Right Panel */}
-        <div className="space-y-4">
-          {/* Variables Reference */}
-          <div className="bg-white/5 border border-white/10 rounded-xl p-4">
-            <h4 className="font-bold text-white text-sm mb-3 flex items-center gap-2"><Zap size={14} className="text-yellow-400" /> Variáveis Disponíveis</h4>
-            <div className="space-y-1.5 text-xs">
-              {[
-                ['{saudacao}', 'Oi, Olá, Fala... (aleatório)'],
-                ['{nome}', 'Nome da empresa'],
-                ['{empresa}', 'Nome da empresa'],
-                ['{nicho}', 'Segmento do lead'],
-                ['{cidade}', 'Cidade do lead'],
-                ['{emoji_oi}', '👋, ✌️... (aleatório)'],
-                ['{emoji}', '😊, 🙂, 🤝... (aleatório)'],
-                ['{tempo}', 'hoje, recentemente... (aleatório)'],
-                ['{vi}', 'Vi, Encontrei, Achei... (aleatório)'],
-              ].map(([v, d]) => (
-                <div key={v} className="flex gap-2 items-start">
-                  <code className="bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded text-[10px] font-mono shrink-0">{v}</code>
-                  <span className="text-gray-500">{d}</span>
+          {/* 1. SELEÇÃO DA OFERTA COMERCIAL & ÂNGULO 4C */}
+          <div className="bg-gradient-to-br from-[#12121c] to-[#0c0c14] border border-white/10 rounded-2xl p-5 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3">
+              <div className="flex items-center gap-2">
+                <Target size={20} className="text-purple-400" />
+                <div>
+                  <h2 className="text-base font-bold text-white">1. O que você vai vender nesta campanha?</h2>
+                  <p className="text-xs text-gray-400">A IA personalizará a abordagem de cada estabelecimento com base no produto escolhido.</p>
                 </div>
-              ))}
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-400 font-medium">Remetente:</span>
+                <input
+                  type="text"
+                  value={salesperson}
+                  onChange={e => setSalesperson(e.target.value)}
+                  placeholder="Seu Nome / Empresa"
+                  className="bg-black/50 border border-white/15 rounded-lg px-2.5 py-1 text-xs text-white font-medium focus:border-purple-500 focus:outline-none w-36"
+                />
+              </div>
             </div>
-          </div>
 
-          {/* Anti-Ban Tips */}
-          <div className="bg-orange-500/5 border border-orange-500/20 rounded-xl p-4">
-            <h4 className="font-bold text-orange-400 text-sm mb-3 flex items-center gap-2"><AlertTriangle size={14} /> Dicas Anti-Bloqueio</h4>
-            <ul className="space-y-2 text-xs text-gray-400">
-              <li className="flex gap-2"><CheckCircle size={12} className="text-emerald-400 shrink-0 mt-0.5" /> Use pelo menos 3-5 modelos diferentes</li>
-              <li className="flex gap-2"><CheckCircle size={12} className="text-emerald-400 shrink-0 mt-0.5" /> Intervalo mínimo de 45s entre mensagens</li>
-              <li className="flex gap-2"><CheckCircle size={12} className="text-emerald-400 shrink-0 mt-0.5" /> Máximo 15-20 mensagens por lote</li>
-              <li className="flex gap-2"><CheckCircle size={12} className="text-emerald-400 shrink-0 mt-0.5" /> Pausa de 10+ min entre lotes</li>
-              <li className="flex gap-2"><CheckCircle size={12} className="text-emerald-400 shrink-0 mt-0.5" /> Use {'{saudacao}'} e {'{emoji}'} para variar</li>
-              <li className="flex gap-2"><CheckCircle size={12} className="text-emerald-400 shrink-0 mt-0.5" /> Envie no máx 50-80 msgs/dia</li>
-            </ul>
-          </div>
-
-          {/* Campaign Settings */}
-          <div className="bg-white/5 border border-white/10 rounded-xl p-4">
-            <h4 className="font-bold text-white text-sm mb-3 flex items-center gap-2"><Clock size={14} className="text-purple-400" /> Configurações de Envio</h4>
-            <div className="space-y-3">
-              <div>
-                <label className="text-xs text-gray-400 mb-1 block">Intervalo entre mensagens (seg)</label>
-                <div className="flex gap-2">
-                  <input type="number" value={settings.delayMin} onChange={e => setSettings(s => ({...s, delayMin: +e.target.value}))} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white" placeholder="Mín" />
-                  <span className="text-gray-500 flex items-center">a</span>
-                  <input type="number" value={settings.delayMax} onChange={e => setSettings(s => ({...s, delayMax: +e.target.value}))} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white" placeholder="Máx" />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs text-gray-400 mb-1 block">Mensagens por lote</label>
-                <input type="number" value={settings.batchSize} onChange={e => setSettings(s => ({...s, batchSize: +e.target.value}))} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white" />
-              </div>
-              <div>
-                <label className="text-xs text-gray-400 mb-1 block">Pausa entre lotes (seg)</label>
-                <input type="number" value={settings.batchPause} onChange={e => setSettings(s => ({...s, batchPause: +e.target.value}))} className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-1.5 text-sm text-white" />
-                <p className="text-[10px] text-gray-600 mt-1">= {Math.floor(settings.batchPause / 60)} minutos</p>
-              </div>
-
-              {/* Anexar PDF */}
-              <div className="pt-3 border-t border-white/10">
-                <label className="flex items-center justify-between cursor-pointer gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-white flex items-center gap-1.5">
-                      📎 Anexar PDF do Site
-                    </p>
-                    <p className="text-[10px] text-gray-400 leading-tight">
-                      Envia a proposta em PDF como anexo para leads com PDF pronto.
-                    </p>
+            {/* Cards das 3 Ofertas Comerciais */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {/* Oferta 1: Sites */}
+              <div
+                onClick={() => setOfferType('site')}
+                className={`p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between ${
+                  offerType === 'site'
+                    ? 'bg-emerald-500/15 border-emerald-500 shadow-lg shadow-emerald-500/20 ring-1 ring-emerald-500/40'
+                    : 'bg-black/40 border-white/10 hover:border-white/20 hover:bg-white/[0.02]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                      <Globe size={16} /> Presença Web & Google
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-500/20 text-emerald-300">
+                      Alta Conversão
+                    </span>
                   </div>
-                  <input 
-                    type="checkbox" 
-                    checked={attachPdf} 
-                    onChange={e => setAttachPdf(e.target.checked)} 
-                    className="w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" 
-                  />
-                </label>
+                  <h3 className="text-sm font-bold text-white mb-1">Site Profissional & Mobile</h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    Ideal para empresas sem site ou com página antiga. Foco em captar quem pesquisa no Google pelo celular com botão direto pro Zap.
+                  </p>
+                </div>
+                <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-gray-400">
+                  <span>Framework 4C: Presença</span>
+                  <span className={offerType === 'site' ? 'text-emerald-400 font-bold' : ''}>
+                    {offerType === 'site' ? '✓ Selecionado' : 'Selecionar'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Oferta 2: Sistemas */}
+              <div
+                onClick={() => setOfferType('sistema')}
+                className={`p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between ${
+                  offerType === 'sistema'
+                    ? 'bg-blue-500/15 border-blue-500 shadow-lg shadow-blue-500/20 ring-1 ring-blue-500/40'
+                    : 'bg-black/40 border-white/10 hover:border-white/20 hover:bg-white/[0.02]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-blue-400 flex items-center gap-1.5">
+                      <LayoutDashboard size={16} /> Gestão & Produtividade
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-blue-500/20 text-blue-300">
+                      Zera Faltas
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-white mb-1">Sistema & Agendamento Online</h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    Para estabelecimentos com agendamento no papel ou WhatsApp manual. Foco em agendamento automático 24h e lembretes que zeram faltas.
+                  </p>
+                </div>
+                <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-gray-400">
+                  <span>Framework 4C: Organização</span>
+                  <span className={offerType === 'sistema' ? 'text-blue-400 font-bold' : ''}>
+                    {offerType === 'sistema' ? '✓ Selecionado' : 'Selecionar'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Oferta 3: Automação */}
+              <div
+                onClick={() => setOfferType('automacao')}
+                className={`p-4 rounded-xl border cursor-pointer transition-all flex flex-col justify-between ${
+                  offerType === 'automacao'
+                    ? 'bg-purple-500/15 border-purple-500 shadow-lg shadow-purple-500/20 ring-1 ring-purple-500/40'
+                    : 'bg-black/40 border-white/10 hover:border-white/20 hover:bg-white/[0.02]'
+                }`}
+              >
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-purple-400 flex items-center gap-1.5">
+                      <Bot size={16} /> IA 24 Horas
+                    </span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-purple-500/20 text-purple-300">
+                      Resposta em 3s
+                    </span>
+                  </div>
+                  <h3 className="text-sm font-bold text-white mb-1">Automação de WhatsApp com IA</h3>
+                  <p className="text-xs text-gray-400 leading-relaxed">
+                    Para comércios que perdem vendas à noite e fins de semana. Atendente inteligente que responde na hora, qualifica e fecha orçamentos.
+                  </p>
+                </div>
+                <div className="mt-3 pt-2 border-t border-white/5 flex items-center justify-between text-[11px] text-gray-400">
+                  <span>Framework 4C: Velocidade</span>
+                  <span className={offerType === 'automacao' ? 'text-purple-400 font-bold' : ''}>
+                    {offerType === 'automacao' ? '✓ Selecionado' : 'Selecionar'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Seletor de Ângulo / Tom 4C */}
+            <div className="pt-2 border-t border-white/5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-gray-300 font-bold flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-amber-400" /> Ângulo da Abordagem 4C:
+                </span>
+                <span className="text-[11px] text-gray-500">(Contexto, Interesse, Conexão e CTA para Reunião)</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'auto', label: '🔀 IA Auto-Adaptativa (Recomendado)' },
+                  { id: 'direto', label: '⚡ Curta & Direta Anti-Spam' },
+                  { id: 'google_maps', label: '⭐ Elogio Google Maps & Reputação' },
+                  { id: 'demo_mobile', label: '📱 Demonstração Mobile Pronta' },
+                  { id: 'consultivo', label: '🤝 Consultivo & Parceria' }
+                ].map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAngle(opt.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all border ${
+                      angle === opt.id
+                        ? 'bg-purple-600/30 border-purple-500 text-purple-200 shadow-md shadow-purple-600/20'
+                        : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Lead Selector + Launch */}
-      <div className="bg-white/5 border border-white/10 rounded-2xl overflow-hidden">
-        <div className="p-4 border-b border-white/10 bg-black/40 flex justify-between items-center flex-wrap gap-3">
-          <div className="flex items-center gap-3">
-            <h3 className="font-bold text-white flex items-center gap-2"><Users size={16} /> Selecionar Leads</h3>
-            <span className="text-xs text-gray-500">{selectedLeads.size} de {leads.filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5).length} selecionados</span>
+          {/* 2. BARRA DE AÇÃO EM LOTE: GERAR MENSAGENS PERSONALIZADAS */}
+          <div className="bg-gradient-to-r from-purple-900/30 via-black/40 to-emerald-900/30 border border-purple-500/30 rounded-2xl p-4 shadow-xl flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-purple-500/20 border border-purple-500/30 rounded-xl text-purple-400">
+                <Users size={22} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="text-base font-bold text-white">
+                    {selectedCount} Estabelecimentos Selecionados
+                  </h3>
+                  <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold">
+                    {countWithCustomMsg} Prontas com IA
+                  </span>
+                </div>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  Ao clicar ao lado, a IA analisa o nome, nicho, notas do Google Maps e presença de cada um para gerar uma mensagem exclusiva.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleGenerateBatchPersonalized}
+                disabled={isGeneratingPersonalized || selectedCount === 0}
+                className="px-5 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-purple-600/30 flex items-center gap-2"
+              >
+                {isGeneratingPersonalized ? (
+                  <>
+                    <RefreshCcw size={15} className="animate-spin text-amber-300" />
+                    <span>Gerando Abordagens para {selectedCount} Estabelecimentos...</span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles size={15} className="text-amber-300" />
+                    <span>Gerar Mensagens Personalizadas ({selectedCount} Leads)</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
-          <div className="flex gap-2 flex-wrap justify-end">
-            <button onClick={selectAll} className="px-3 py-1.5 bg-white/10 text-gray-300 rounded-lg text-xs font-bold hover:bg-white/20 transition-colors">Selecionar Todos</button>
-            <button onClick={() => setSelectedLeads(new Set())} className="px-3 py-1.5 bg-white/10 text-gray-300 rounded-lg text-xs font-bold hover:bg-white/20 transition-colors">Limpar Seleção</button>
-            <button onClick={handleDeleteAll} className="px-3 py-1.5 bg-red-500/10 text-red-400 border border-red-500/20 rounded-lg text-xs font-bold hover:bg-red-500 hover:text-white transition-colors">Excluir Todos da Base</button>
-            <button onClick={startCampaign} disabled={campaign.isRunning || selectedLeads.size === 0} className={`px-6 py-1.5 rounded-lg text-sm font-bold flex items-center gap-2 transition-colors ${campaign.isRunning || selectedLeads.size === 0 ? 'bg-gray-500/30 text-gray-500 cursor-not-allowed' : 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-lg shadow-emerald-500/25'}`}>
-              <Play size={14} /> {campaign.isRunning ? 'Em andamento...' : 'Iniciar Campanha'}
-            </button>
-          </div>
-        </div>
-        <div className="max-h-[300px] overflow-y-auto">
-          {leads.length === 0 ? (
-            <div className="p-8 text-center text-gray-500"><Users size={40} className="mx-auto mb-3 opacity-20" /><p>Nenhum lead na base. Use a extração primeiro.</p></div>
-          ) : (
-            <table className="w-full text-left text-sm text-gray-300">
-              <thead className="text-xs text-gray-400 uppercase bg-black/20 border-b border-white/5 sticky top-0">
-                <tr><th className="px-4 py-3 w-10"></th><th className="px-4 py-3">Nome</th><th className="px-4 py-3">Nicho</th><th className="px-4 py-3">WhatsApp</th><th className="px-4 py-3">Status</th></tr>
-              </thead>
-              <tbody className="divide-y divide-white/5">
-                {leads
-                  .filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5)
-                  .sort((a, b) => {
-                    const aSelected = selectedLeads.has(a.id) ? 1 : 0;
-                    const bSelected = selectedLeads.has(b.id) ? 1 : 0;
-                    return bSelected - aSelected;
-                  })
-                  .map(l => (
-                  <tr key={l.id} className={`hover:bg-white/5 transition-colors cursor-pointer ${selectedLeads.has(l.id) ? 'bg-emerald-500/5' : ''}`} onClick={() => toggleLead(l.id)}>
-                    <td className="px-4 py-2"><input type="checkbox" checked={selectedLeads.has(l.id)} onChange={() => {}} className="w-4 h-4 rounded" /></td>
-                    <td className="px-4 py-2">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-white">{l.nome}</span>
-                        {Boolean(l.hasPdf || l.siteStatus === 'SITE_E_PDF_PRONTO' || l.pdfPath) && (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
-                            📄 PDF Pronto
-                          </span>
+
+          {/* 3. LAYOUT PRINCIPAL: LISTA DE ESTABELECIMENTOS & CONTROLES DE DISPARO */}
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+            {/* COLUNA ESQUERDA (2/3): ESTABELECIMENTOS COM MENSAGENS ÚNICAS */}
+            <div className="xl:col-span-2 space-y-4">
+              {/* Barra de Filtros e Busca */}
+              <div className="bg-black/40 border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[200px]">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    value={searchTerm}
+                    onChange={e => setSearchTerm(e.target.value)}
+                    placeholder="Buscar por empresa, nicho ou cidade..."
+                    className="w-full bg-black/60 border border-white/10 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+
+                {/* Filtros de Visualização */}
+                <div className="flex items-center gap-1.5 text-xs">
+                  {[
+                    { id: 'all', label: 'Todos' },
+                    { id: 'selected', label: `Selecionados (${selectedCount})` },
+                    { id: 'ready', label: `Prontas (${countWithCustomMsg})` },
+                    { id: 'pending', label: `Pendentes (${selectedCount - countWithCustomMsg})` }
+                  ].map(f => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFilterMode(f.id)}
+                      className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                        filterMode === f.id
+                          ? 'bg-white/15 text-white'
+                          : 'text-gray-400 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Botões de Ação Rápida */}
+                <div className="flex items-center gap-1.5">
+                  <button onClick={selectAll} className="px-2.5 py-1 bg-white/10 hover:bg-white/15 text-gray-300 text-xs font-bold rounded-lg transition-colors">
+                    Marcar Todos
+                  </button>
+                  <button onClick={clearSelection} className="px-2.5 py-1 bg-white/5 hover:bg-white/10 text-gray-400 text-xs font-bold rounded-lg transition-colors">
+                    Desmarcar
+                  </button>
+                  {leads.length > 0 && (
+                    <button onClick={handleDeleteAll} className="p-1.5 bg-red-500/10 hover:bg-red-500 hover:text-white text-red-400 text-xs font-bold rounded-lg transition-colors" title="Excluir todos da base">
+                      <Trash2 size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Lista dos Estabelecimentos e suas Mensagens Personalizadas */}
+              <div className="space-y-3 max-h-[750px] overflow-y-auto pr-1 custom-scrollbar">
+                {filteredLeads.length === 0 ? (
+                  <div className="p-12 text-center text-gray-500 bg-white/[0.02] border border-white/5 rounded-2xl">
+                    <Users size={36} className="mx-auto mb-2 opacity-30 text-purple-400" />
+                    <p className="text-sm font-semibold text-gray-400">Nenhum estabelecimento encontrado com os filtros atuais.</p>
+                    <p className="text-xs text-gray-600 mt-1">Extraia novos leads ou altere o termo de busca.</p>
+                  </div>
+                ) : (
+                  filteredLeads.map((l) => {
+                    const isSelected = selectedLeads.has(l.id);
+                    const customMsg = personalizedMessages[l.id];
+                    const isEditing = editingLeadId === l.id;
+                    const isRegenerating = regeneratingLeadId === l.id;
+                    const isCopied = copiedLeadId === l.id;
+
+                    return (
+                      <div
+                        key={l.id}
+                        className={`rounded-2xl border transition-all p-4 ${
+                          isSelected
+                            ? 'bg-gradient-to-br from-[#12121f] to-[#0d0d16] border-purple-500/30 shadow-lg'
+                            : 'bg-white/[0.02] border-white/5 opacity-60 hover:opacity-100'
+                        }`}
+                      >
+                        {/* Header do Estabelecimento */}
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                          <div className="flex items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={isSelected}
+                              onChange={() => toggleLead(l.id)}
+                              className="w-4 h-4 rounded accent-purple-600 cursor-pointer shrink-0"
+                            />
+                            <div>
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <h4 className="font-bold text-white text-sm">{l.nome}</h4>
+                                <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-bold border border-blue-500/30">
+                                  {l.nicho || 'Comércio'}
+                                </span>
+                                {l.cidade && (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/5 text-gray-400">
+                                    📍 {l.cidade.split(/[,|\-]/)[0].trim()}
+                                  </span>
+                                )}
+                                {(l.rating || l.estrelas) && (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold border border-amber-500/30">
+                                    ⭐ {l.rating || l.estrelas} {l.avaliacoes || l.reviewsCount ? `(${l.avaliacoes || l.reviewsCount})` : ''}
+                                  </span>
+                                )}
+                                {Boolean(l.hasPdf || l.siteStatus === 'SITE_E_PDF_PRONTO' || l.pdfPath) && (
+                                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 font-bold border border-purple-500/30">
+                                    📄 PDF Pronto
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-gray-400 mt-0.5 flex items-center gap-2">
+                                <span>📱 {l.whatsapp}</span>
+                                {l.siteUrl && !l.semSite ? (
+                                  <span className="text-gray-500 truncate max-w-[200px]">🌐 {l.siteUrl}</span>
+                                ) : (
+                                  <span className="text-amber-400/80 font-medium">⚠️ Sem site próprio</span>
+                                )}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* Status da Abordagem */}
+                          <div className="flex items-center gap-2 self-start sm:self-center">
+                            {customMsg ? (
+                              <span className="text-[10px] px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold flex items-center gap-1 shadow-sm">
+                                <CheckCircle size={11} className="text-emerald-400" /> Abordagem 4C Pronta
+                              </span>
+                            ) : (
+                              <span className="text-[10px] px-2.5 py-1 rounded-full bg-yellow-500/15 text-yellow-300 border border-yellow-500/30 font-medium flex items-center gap-1">
+                                <Clock size={11} /> Gerará no envio
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Corpo da Mensagem Personalizada */}
+                        {isEditing ? (
+                          <div className="space-y-2 mt-2 pt-2 border-t border-white/5">
+                            <textarea
+                              rows={4}
+                              value={editLeadText}
+                              onChange={e => setEditLeadText(e.target.value)}
+                              className="w-full bg-black/60 border border-purple-500/40 rounded-xl p-3 text-xs text-white focus:outline-none focus:ring-1 focus:ring-purple-500 resize-none font-sans leading-relaxed"
+                              placeholder="Digite a mensagem personalizada para este estabelecimento..."
+                            />
+                            <div className="flex justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleSaveEdit(l.id)}
+                                className="px-3 py-1 bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg text-xs font-bold transition-colors"
+                              >
+                                Salvar
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingLeadId(null)}
+                                className="px-3 py-1 bg-white/10 hover:bg-white/15 text-gray-300 rounded-lg text-xs transition-colors"
+                              >
+                                Cancelar
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="bg-black/50 border border-white/5 rounded-xl p-3 mt-2 text-xs text-gray-300 relative group">
+                            {customMsg ? (
+                              <p className="whitespace-pre-wrap leading-relaxed font-sans">{customMsg}</p>
+                            ) : (
+                              <p className="text-gray-500 italic leading-relaxed">
+                                Clique em "Gerar com IA" ao lado ou deixe para ser gerada automaticamente na hora do disparo usando o perfil desta empresa e a oferta de {offerType === 'site' ? 'Sites' : offerType === 'sistema' ? 'Sistemas' : 'Automação'}.
+                              </p>
+                            )}
+
+                            {/* Barra de Ações Rápidas por Lead */}
+                            <div className="mt-3 pt-2 border-t border-white/5 flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[10px] text-gray-500 flex items-center gap-1">
+                                <Zap size={11} className="text-yellow-400" /> Mensagem exclusiva para este estabelecimento
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRegenerateSingleLead(l)}
+                                  disabled={isRegenerating}
+                                  className="px-2.5 py-1 bg-purple-600/20 hover:bg-purple-600 text-purple-300 hover:text-white border border-purple-500/30 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1"
+                                  title="Gerar nova abordagem personalizada com IA"
+                                >
+                                  {isRegenerating ? <RefreshCcw size={11} className="animate-spin" /> : <Sparkles size={11} />}
+                                  {customMsg ? 'Regenerar com IA' : 'Gerar com IA'}
+                                </button>
+                                {customMsg && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleStartEdit(l.id, customMsg)}
+                                      className="p-1.5 bg-white/5 hover:bg-white/15 text-gray-300 rounded-lg transition-colors"
+                                      title="Editar texto manualmente"
+                                    >
+                                      <PenLine size={12} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleCopyText(l.id, customMsg)}
+                                      className="p-1.5 bg-white/5 hover:bg-white/15 text-gray-300 rounded-lg transition-colors"
+                                      title="Copiar texto da mensagem"
+                                    >
+                                      {isCopied ? <CheckCircle size={12} className="text-emerald-400" /> : <Copy size={12} />}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          </div>
                         )}
                       </div>
-                    </td>
-                    <td className="px-4 py-2 text-gray-400">{l.nicho}</td>
-                    <td className="px-4 py-2 text-gray-400">{l.whatsapp}</td>
-                    <td className="px-4 py-2 text-gray-400">
-                      <span className="text-xs">{l.status || 'NOVO'}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {/* COLUNA DIREITA (1/3): CONTROLES DE DISPARO SEGURO & CONFIGURAÇÃO */}
+            <div className="space-y-4">
+              {/* Card de Resumo do Envio */}
+              <div className="bg-gradient-to-br from-[#12121c] to-[#0c0c14] border border-white/10 rounded-2xl p-5 shadow-xl space-y-4">
+                <h3 className="font-bold text-white text-sm flex items-center gap-2 border-b border-white/10 pb-3">
+                  <Rocket size={16} className="text-emerald-400" /> Resumo do Disparo Personalizado
+                </h3>
+
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between items-center py-1.5 border-b border-white/5">
+                    <span className="text-gray-400">Total Selecionado:</span>
+                    <span className="font-bold text-white">{selectedCount} Estabelecimentos</span>
+                  </div>
+                  <div className="flex justify-between items-center py-1.5 border-b border-white/5">
+                    <span className="text-gray-400">Mensagens com IA Prontas:</span>
+                    <span className="font-bold text-emerald-400">{countWithCustomMsg} de {selectedCount}</span>
+                  </div>
+                  <div className="flex justify-between items-center py-1.5 border-b border-white/5">
+                    <span className="text-gray-400">Oferta Comercial:</span>
+                    <span className="font-bold text-purple-300 capitalize">
+                      {offerType === 'site' ? '🌐 Sites & Google' : offerType === 'sistema' ? '💻 Sistema & Agenda' : '🤖 Automação Zap IA'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center py-1.5 border-b border-white/5">
+                    <span className="text-gray-400">Remetente:</span>
+                    <span className="font-bold text-white">{salesperson || 'Especialista'}</span>
+                  </div>
+                </div>
+
+                {/* Checkbox Anexar PDF */}
+                <div className="pt-2">
+                  <label className="flex items-center justify-between cursor-pointer gap-2 bg-white/[0.03] p-3 rounded-xl border border-white/5 hover:border-white/10 transition-colors">
+                    <div>
+                      <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                        📎 Anexar Proposta / PDF
+                      </p>
+                      <p className="text-[10px] text-gray-400 leading-tight">
+                        Envia a proposta em PDF junto com a mensagem para os leads que tiverem PDF gerado.
+                      </p>
+                    </div>
+                    <input 
+                      type="checkbox" 
+                      checked={attachPdf} 
+                      onChange={e => setAttachPdf(e.target.checked)} 
+                      className="w-4 h-4 rounded accent-emerald-500 cursor-pointer shrink-0" 
+                    />
+                  </label>
+                </div>
+
+                {/* Botão Principal de Disparo */}
+                <button
+                  type="button"
+                  onClick={startCampaign}
+                  disabled={campaign.isRunning || selectedCount === 0}
+                  className={`w-full py-3.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 transition-all shadow-xl ${
+                    campaign.isRunning || selectedCount === 0
+                      ? 'bg-gray-500/20 text-gray-500 cursor-not-allowed border border-white/5'
+                      : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white shadow-emerald-500/30 hover:scale-[1.01]'
+                  }`}
+                >
+                  <Play size={16} /> 
+                  {campaign.isRunning ? 'Disparo em Andamento...' : `Iniciar Disparo (${selectedCount} Mensagens Únicas)`}
+                </button>
+              </div>
+
+              {/* Card de Configurações de Intervalo Anti-Bloqueio */}
+              <div className="bg-white/[0.02] border border-white/10 rounded-2xl p-5 space-y-3">
+                <h4 className="font-bold text-white text-xs flex items-center gap-2 uppercase tracking-wider text-gray-400">
+                  <Clock size={14} className="text-purple-400" /> Intervalos & Segurança
+                </h4>
+                
+                <div className="space-y-2 text-xs">
+                  <div>
+                    <label className="text-gray-400 block mb-1">Intervalo entre disparos (segundos)</label>
+                    <div className="flex gap-2 items-center">
+                      <input 
+                        type="number" 
+                        value={settings.delayMin} 
+                        onChange={e => setSettings(s => ({ ...s, delayMin: +e.target.value }))} 
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
+                        placeholder="Mín" 
+                      />
+                      <span className="text-gray-500">a</span>
+                      <input 
+                        type="number" 
+                        value={settings.delayMax} 
+                        onChange={e => setSettings(s => ({ ...s, delayMax: +e.target.value }))} 
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
+                        placeholder="Máx" 
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    <div>
+                      <label className="text-gray-400 block mb-1">Mensagens por Lote</label>
+                      <input 
+                        type="number" 
+                        value={settings.batchSize} 
+                        onChange={e => setSettings(s => ({ ...s, batchSize: +e.target.value }))} 
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
+                      />
+                    </div>
+                    <div>
+                      <label className="text-gray-400 block mb-1">Pausa (segundos)</label>
+                      <input 
+                        type="number" 
+                        value={settings.batchPause} 
+                        onChange={e => setSettings(s => ({ ...s, batchPause: +e.target.value }))} 
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Box de Segurança Anti-Ban */}
+                <div className="bg-emerald-500/10 border border-emerald-500/25 rounded-xl p-3 text-xs text-gray-300 space-y-1.5 mt-3">
+                  <div className="flex items-center gap-1.5 font-bold text-emerald-400">
+                    <ShieldCheck size={14} /> Máxima Proteção Anti-Bloqueio
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    Como cada mensagem é 100% personalizada e diferente para cada estabelecimento, os algoritmos do WhatsApp não detectam envio em massa ou repetição de texto.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
         </>
       )}
     </div>

@@ -2693,6 +2693,141 @@ app.post('/api/leads/clean', checkTrialActive, async (req, res) => {
   res.json({ success: true, removed: initial - valid.length, total: valid.length });
 });
 
+// Limpeza inteligente sem quebrar palavras compostas com hífen (ex: Lava-rápido, Pós-venda)
+function cleanNichoHelper(str) {
+  if (!str || str === 'não informado') return 'serviços';
+  return str
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\|.*$/, '')
+    .replace(/,.*$/, '')
+    .trim();
+}
+
+function cleanEmpresaHelper(str) {
+  if (!str || str === 'não informado') return 'sua empresa';
+  return str
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\|.*$/, '')
+    .replace(/,.*$/, '')
+    .replace(/\b(ltda|me|epp|eireli|s\/a)\b/gi, '')
+    .trim();
+}
+
+function buildDefault4cMessage(lead, offerType = 'site', salesperson = 'Vitor Batista', angle = 'auto') {
+  const empresa = cleanEmpresaHelper(lead.nome);
+  const nicho = cleanNichoHelper(lead.nicho);
+  const cidade = (lead.cidade && lead.cidade !== 'não informado') ? lead.cidade.split(/[,|\-]/)[0].trim() : 'aqui';
+  const rating = lead.rating || lead.estrelas || '';
+  const reviews = lead.reviewsCount || lead.avaliacoes || '';
+  const hasSite = Boolean(lead.siteUrl && !lead.semSite);
+  const saudacoes = ['Oi', 'Olá', 'Opa, tudo bem?', 'Tudo bem?'];
+  const saudacao = saudacoes[Math.floor(Math.random() * saudacoes.length)];
+
+  if (offerType === 'sistema') {
+    const templates = [
+      `${saudacao}! Vi a ${empresa} no Google${rating ? ` e parabéns pelas avaliações (nota ${rating})` : ''}. Sei que no nicho de ${nicho} cuidar de agendamentos e responder clientes toma muito tempo da rotina. Montei uma demonstração de como um sistema automático no celular organiza os horários e zera faltas. Posso te mandar uma prévia de 30s?`,
+      `${saudacao}! Acompanhei o trabalho da ${empresa} aqui em ${cidade}. Vocês ainda usam caderno ou WhatsApp manual para agendar clientes? Desenhei um modelo de agendamento automático feito sob medida para vocês. Quer dar uma olhada de 1 min?`,
+      `${saudacao}! Falando direto com o responsável da ${empresa}? Vi que vocês têm excelente movimento em ${cidade}. Estruturei uma solução de gestão e confirmação automática de clientes que economiza horas da sua equipe. Posso te enviar um teste rápido no Zap?`
+    ];
+    return templates[Math.floor(Math.random() * templates.length)];
+  }
+
+  if (offerType === 'automacao') {
+    const templates = [
+      `${saudacao}! Vi a ${empresa} no Google e achei o trabalho excelente. No segmento de ${nicho}, muitos clientes mandam mensagem à noite ou no final de semana e desistem se ninguém responder na hora. Montei uma simulação de atendente com IA que responde em 3 segundos no WhatsApp 24h. Posso te mostrar como funciona?`,
+      `${saudacao}! Vi a ótima presença da ${empresa} em ${cidade}. Já pensaram em ter um assistente no WhatsApp que faz a triagem de orçamentos e responde clientes na hora, sem deixar ninguém esperando? Preparei uma prévia prática. Posso te enviar?`,
+      `${saudacao}! Parabéns pelas avaliações da ${empresa}${rating ? ` (nota ${rating})` : ''}. Criei uma automação inteligente pensada para ${nicho} que qualifica leads e agenda atendimentos direto no Zap. Posso te mandar um vídeo de 30s mostrando na prática?`
+    ];
+    return templates[Math.floor(Math.random() * templates.length)];
+  }
+
+  // Padrão: Site Profissional & Google
+  if (rating && parseFloat(rating) >= 4.0) {
+    return `${saudacao}! Vi a excelente reputação da ${empresa} no Google (${reviews ? `${reviews} avaliações e ` : ''}nota ${rating}). Notei que vocês ainda não têm um site profissional próprio para converter quem pesquisa por ${nicho} em ${cidade} direto pro WhatsApp. Preparei uma prévia rápida no celular sem compromisso. Posso te enviar?`;
+  } else if (!hasSite) {
+    return `${saudacao}! Vi o trabalho da ${empresa} aqui em ${cidade}. Percebi que quando alguém pesquisa por ${nicho} no Google pelo celular, não encontra uma página oficial de vocês com botão direto pro WhatsApp. Montei uma demonstração de como ficaria em 1 min. Quer dar uma olhada?`;
+  } else {
+    return `${saudacao}! Encontrei a ${empresa} no Google. Notei que a presença online de vocês em ${cidade} tem grande potencial de captar novos clientes todos os dias. Desenvolvi uma prévia moderna e rápida de site sob medida para ${nicho}. Posso te mandar um print de demonstração?`;
+  }
+}
+
+async function generatePersonalizedMessageForLead(userId, lead, offerType = 'site', angle = 'auto', salesperson = 'Vitor Batista') {
+  const empresa = cleanEmpresaHelper(lead.nome);
+  const nicho = cleanNichoHelper(lead.nicho);
+  const cidade = (lead.cidade && lead.cidade !== 'não informado') ? lead.cidade.split(/[,|\-]/)[0].trim() : 'aqui';
+  const rating = lead.rating || lead.estrelas || '';
+  const reviews = lead.reviewsCount || lead.avaliacoes || '';
+  const hasSite = Boolean(lead.siteUrl && !lead.semSite);
+
+  const config = getUserConfig(userId);
+  const hasAiKey = Boolean(config.geminiApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || config.groqApiKey || process.env.GROQ_API_KEY || config.openaiApiKey || process.env.OPENAI_API_KEY);
+
+  if (!hasAiKey) {
+    return buildDefault4cMessage(lead, offerType, salesperson, angle);
+  }
+
+  const offerDescriptions = {
+    site: {
+      name: 'Site Profissional Responsivo & Presença no Google',
+      focus: 'Site ultra-rápido no celular com botão direto pro WhatsApp para quem busca no Google'
+    },
+    sistema: {
+      name: 'Sistema de Gestão & Agendamento Online no Celular',
+      focus: 'Agendamento automático 24h, fim do controle manual no papel e lembretes que zeram faltas'
+    },
+    automacao: {
+      name: 'Automação WhatsApp & Atendente IA 24h',
+      focus: 'Atendimento instantâneo em 3 segundos dia e noite, triagem de orçamentos e qualificação'
+    }
+  };
+
+  const selectedOffer = offerDescriptions[offerType] || offerDescriptions.site;
+
+  const prompt = `Você é um SDR B2B de altíssima conversão no WhatsApp (Framework 4C - 2026).
+Crie UMA ÚNICA mensagem curta, ultra-personalizada e 100% humana para enviar no primeiro contato para o seguinte estabelecimento específico:
+
+DADOS REAIS DO ESTABELECIMENTO:
+- Nome da Empresa: "${empresa}"
+- Nicho / Atuação: "${nicho}"
+- Cidade / Região: "${cidade}"
+- Avaliações Google Maps: ${rating ? `Nota ${rating}` : 'Bem avaliado'} ${reviews ? `(${reviews} avaliações)` : ''}
+- Presença Web: ${hasSite ? 'Possui site comum' : 'Não tem site próprio cadastrado'}
+
+OFERTA COMERCIAL QUE VOCÊ ESTÁ OFERECENDO: ${selectedOffer.name} (${selectedOffer.focus})
+REMETENTE: "${salesperson || 'Especialista'}"
+ÂNGULO DESEJADO: "${angle || 'auto'}"
+
+ESTRUTURA OBRIGATÓRIA (FRAMEWORK 4C):
+1. CONTEXTO: Citar nominalmente a "${empresa}" e algo específico dela (ex: nicho na cidade ou avaliações no Google).
+2. INTERESSE: Despertar curiosidade prática sobre a solução em 1 linha, sem enrolação.
+3. CONEXÃO: Conectar ao ganho real (captar mais clientes locais ou economizar tempo da rotina).
+4. CTA: Terminar com uma pergunta curta pedindo permissão para mandar uma prévia/demonstração rápida de 30 a 60 segundos (ex: "Posso te mandar uma prévia rápida no Zap?").
+
+REGRAS INEGOCIÁVEIS:
+- Máximo de 2 a 4 frases curtas (estilo mensagem real de WhatsApp digitada no celular).
+- NÃO pareça um robô, anúncio institucional ou spam de marketing.
+- NUNCA mencione preços, valores em R$ ou condições comerciais na primeira mensagem.
+- Retorne EXCLUSIVAMENTE o texto puro da mensagem que será enviada no WhatsApp. Sem aspas, sem introdução e sem explicações.`;
+
+  try {
+    const completion = await createAiCompletion(userId, {
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.75,
+      max_tokens: 250
+    });
+
+    const reply = completion?.choices?.[0]?.message?.content?.trim();
+    if (reply && reply.length >= 20 && !reply.startsWith('{')) {
+      return reply.replace(/^["']|["']$/g, '').trim();
+    }
+  } catch (err) {
+    console.warn(`[AI Outreach] Falha ao gerar abordagem com IA para ${empresa}:`, err.message);
+  }
+
+  return buildDefault4cMessage(lead, offerType, salesperson, angle);
+}
+
 // UTILIDADES PARA CAMPANHAS
 function humanizeMessage(template, lead) {
   let msg = template;
@@ -2712,26 +2847,8 @@ function humanizeMessage(template, lead) {
   }
   msg = spintaxResolved;
 
-  // Limpeza inteligente sem quebrar palavras compostas com hífen (ex: Lava-rápido, Pós-venda)
-  const cleanNicho = (str) => {
-    if (!str || str === 'não informado') return 'serviços';
-    return str
-      .replace(/\s+-\s+.*$/, '')
-      .replace(/\|.*$/, '')
-      .replace(/,.*$/, '')
-      .trim();
-  };
-
-  const cleanEmpresa = (str) => {
-    if (!str || str === 'não informado') return 'sua empresa';
-    return str
-      .replace(/\s*\([^)]*\)/g, '')
-      .replace(/\s+-\s+.*$/, '')
-      .replace(/\|.*$/, '')
-      .replace(/,.*$/, '')
-      .replace(/\b(ltda|me|epp|eireli|s\/a)\b/gi, '')
-      .trim();
-  };
+  const cleanNicho = cleanNichoHelper;
+  const cleanEmpresa = cleanEmpresaHelper;
 
   const leadEmpresaLimpa = cleanEmpresa(lead.nome);
   const leadNichoLimpo = cleanNicho(lead.nicho);
@@ -2883,15 +3000,65 @@ app.post('/api/whatsapp/campaign/start', checkTrialActive, checkProTier, async (
     }
   }
   
-  const { leads, templates, delayMin=45, delayMax=120, batchSize=15, batchPause=600, attachPdf = false } = req.body;
-  if (!leads?.length || !templates?.length) return res.status(400).json({ error: 'Dados inválidos' });
+  const { 
+    leads, 
+    templates = [], 
+    offerType = 'site', 
+    angle = 'auto', 
+    salesperson = 'Vitor Batista', 
+    delayMin = 45, 
+    delayMax = 120, 
+    batchSize = 15, 
+    batchPause = 600, 
+    attachPdf = false 
+  } = req.body;
+
+  if (!leads?.length) return res.status(400).json({ error: 'Nenhum lead selecionado para a campanha' });
   
   campaignStates[userId] = { isRunning: true, total: leads.length, sent: 0, failed: 0, skipped: 0, errors: [], actionLog: [], currentLead: null, shouldStop: false, startedAt: new Date().toISOString() };
-  processCampaign(userId, leads, templates, delayMin, delayMax, batchSize, batchPause, attachPdf);
+  processCampaign(userId, leads, templates, delayMin, delayMax, batchSize, batchPause, attachPdf, offerType, angle, salesperson);
   res.json({ success: true });
 });
 
-async function processCampaign(userId, leads, templates, delayMin, delayMax, batchSize, batchPause, attachPdf = false) {
+app.post('/api/ai/generate-campaign-personalized-messages', checkTrialActive, checkProTier, async (req, res) => {
+  try {
+    const { leads = [], offerType = 'site', angle = 'auto', salesperson = 'Vitor Batista' } = req.body;
+    if (!leads.length) return res.status(400).json({ error: 'Nenhum lead fornecido.' });
+
+    const messages = {};
+    const chunkSize = 5;
+    for (let i = 0; i < leads.length; i += chunkSize) {
+      const chunk = leads.slice(i, i + chunkSize);
+      await Promise.all(chunk.map(async (lead) => {
+        try {
+          const msg = await generatePersonalizedMessageForLead(req.user.id, lead, offerType, angle, salesperson);
+          messages[lead.id] = msg;
+        } catch (e) {
+          messages[lead.id] = buildDefault4cMessage(lead, offerType, salesperson, angle);
+        }
+      }));
+    }
+
+    res.json({ success: true, count: Object.keys(messages).length, messages });
+  } catch (error) {
+    console.error('Erro em generate-campaign-personalized-messages:', error);
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/ai/regenerate-lead-message', checkTrialActive, checkProTier, async (req, res) => {
+  try {
+    const { lead, offerType = 'site', angle = 'auto', salesperson = 'Vitor Batista' } = req.body;
+    if (!lead) return res.status(400).json({ error: 'Lead não fornecido.' });
+
+    const message = await generatePersonalizedMessageForLead(req.user.id, lead, offerType, angle, salesperson);
+    res.json({ success: true, message });
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+async function processCampaign(userId, leads, templates = [], delayMin, delayMax, batchSize, batchPause, attachPdf = false, offerType = 'site', angle = 'auto', salesperson = 'Vitor Batista') {
   let batchCount = 0;
   const waUserId = getEffectiveWaUserId(userId);
   const state = campaignStates[userId];
@@ -2911,9 +3078,23 @@ async function processCampaign(userId, leads, templates, delayMin, delayMax, bat
       if (number.startsWith('0') && number.length >= 11) number = number.substring(1);
       if (number.length === 10 || number.length === 11) number = '55' + number;
 
-      const template = templates[Math.floor(Math.random() * templates.length)];
-      if (!template) throw new Error("Template nulo");
-      const message = humanizeMessage(template, lead);
+      // 1. Prioridade: Mensagem hiper-personalizada exclusiva para este estabelecimento
+      let message = lead.personalizedMessage || lead.customMessage;
+
+      // 2. Se não foi pré-gerada no painel, gera dinamicamente para este estabelecimento específico
+      if (!message || !message.trim()) {
+        try {
+          message = await generatePersonalizedMessageForLead(userId, lead, offerType, angle, salesperson);
+        } catch (genErr) {
+          console.warn(`[Campaign] Erro ao gerar para ${lead.nome}:`, genErr.message);
+          if (templates && templates.length > 0) {
+            const template = templates[Math.floor(Math.random() * templates.length)];
+            message = humanizeMessage(template, lead);
+          } else {
+            message = buildDefault4cMessage(lead, offerType, salesperson, angle);
+          }
+        }
+      }
       
       await new Promise(r => setTimeout(r, Math.random() * 3000 + 2000));
       
