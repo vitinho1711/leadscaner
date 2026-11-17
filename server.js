@@ -878,8 +878,8 @@ async function createAiCompletion(userId, options) {
   throw lastError;
 }
 
-// WHATSAPP INIT POR USUÁRIO - Sessões armazenadas com fallback seguro de permissão
-let AUTH_DIR = process.env.AUTH_DIR || path.join(DATA_DIR, '.sdr_wwebjs_auth');
+// WHATSAPP INIT POR USUÁRIO - Sessões armazenadas fora do OneDrive (os.homedir) para evitar conflitos EBUSY/LevelDB
+let AUTH_DIR = process.env.AUTH_DIR || path.join(os.homedir(), '.sdr_wwebjs_auth');
 try {
   if (!fs.existsSync(AUTH_DIR)) fs.mkdirSync(AUTH_DIR, { recursive: true });
 } catch (e) {
@@ -970,9 +970,49 @@ function resolveChromiumPath() {
   return undefined;
 }
 
+function releasePuppeteerLocks(userId) {
+  try {
+    const sessionDir = path.join(AUTH_DIR, `session-${userId}`);
+    if (fs.existsSync(sessionDir)) {
+      const lockFiles = [
+        'SingletonLock',
+        'SingletonCookie',
+        'SingletonSocket',
+        'DevToolsActivePort',
+        'lockfile',
+        'Default/Preferences.lock'
+      ];
+      for (const lf of lockFiles) {
+        const full = path.join(sessionDir, lf);
+        try {
+          if (fs.existsSync(full)) {
+            fs.unlinkSync(full);
+            console.log(`[WhatsApp ${userId}] Trava Puppeteer limpa: ${lf}`);
+          }
+        } catch (e) {}
+      }
+    }
+  } catch (err) {
+    console.warn(`[WhatsApp ${userId}] Aviso ao limpar travas:`, err.message);
+  }
+}
+
+function killZombieChromeForUser(userId) {
+  if (process.platform === 'win32') {
+    try {
+      const { execSync } = require('child_process');
+      execSync(`wmic process where "name='chrome.exe' and CommandLine like '%session-${userId}%'" call terminate`, { stdio: 'ignore' });
+    } catch(e) {}
+  }
+}
+
 function initUserWhatsApp(userId) {
   userId = getEffectiveWaUserId(userId);
   if (whatsappClients[userId]) return;
+  
+  // Limpa travas residuais de sessões anteriores que fecharam de forma abrupta
+  killZombieChromeForUser(userId);
+  releasePuppeteerLocks(userId);
   
   userWhatsappStartTime[userId] = Date.now();
   userWhatsappStatus[userId] = 'STARTING';
@@ -1002,10 +1042,7 @@ function initUserWhatsApp(userId) {
         '--disable-extensions'
       ] 
     },
-    webVersion: '2.3000.1052198210-alpha',
-    webVersionCache: fs.existsSync(path.join(DATA_DIR, '.wwebjs_cache', '2.3000.1052198210-alpha.html'))
-      ? { type: 'local', path: path.join(DATA_DIR, '.wwebjs_cache') }
-      : { type: 'remote', remotePath: 'https://raw.githubusercontent.com/wppconnect-team/wa-version/main/html/{version}.html' },
+    webVersionCache: { type: 'none' },
     authTimeoutMs: 60000,
     qrMaxRetries: 10
   });
@@ -1206,6 +1243,13 @@ function initUserWhatsApp(userId) {
     userQrCodes[userId] = null;
     userWhatsappError[userId] = (err && (err.message || err.stack)) || String(err);
     delete whatsappClients[userId];
+
+    const errMsg = (err && (err.message || String(err))) || '';
+    if (errMsg.includes('The browser is already running') || errMsg.includes('userDataDir')) {
+      console.warn(`[WhatsApp ${userId}] Detectado lock residual do navegador. Limpando processos e travas para auto-recuperação...`);
+      killZombieChromeForUser(userId);
+      releasePuppeteerLocks(userId);
+    }
   });
 }
 
@@ -1229,7 +1273,7 @@ async function autoReconnect(userId) {
 app.get('/api/whatsapp/status', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
 
-  // 1. Tenta obter o status do OpenWA (Baileys WebSocket Gateway)
+  // 1. Tenta obter o status do OpenWA (Baileys WebSocket Gateway) se estiver rodando
   try {
     const sess = await getOpenWASession();
     if (sess) {
@@ -1254,14 +1298,29 @@ app.get('/api/whatsapp/status', checkTrialActive, async (req, res) => {
         userWhatsappStatus[userId] = 'STARTING';
         return res.json({ status: 'STARTING', qr: null });
       }
-      if (sess.status === 'disconnected') {
-        userWhatsappStatus[userId] = 'DISCONNECTED';
-        userQrCodes[userId] = null;
-        return res.json({ status: 'DISCONNECTED', qr: null });
-      }
     }
   } catch (err) {
-    // OpenWA indisponível ou timeout, usa estado local
+    // OpenWA indisponível ou timeout, usa motor local whatsapp-web.js
+  }
+
+  // Se estiver marcado como STARTING mas nenhuma instância do Puppeteer foi iniciada ainda, inicia agora
+  if (userWhatsappStatus[userId] === 'STARTING' && !whatsappClients[userId]) {
+    initUserWhatsApp(userId);
+  }
+
+  // Proteção contra loop infinito: se ficar em STARTING por mais de 75s sem QR Code, reseta
+  if (
+    userWhatsappStatus[userId] === 'STARTING' &&
+    userWhatsappStartTime[userId] &&
+    Date.now() - userWhatsappStartTime[userId] > 75000
+  ) {
+    console.warn(`[WhatsApp ${userId}] ⏱️ Timeout de inicialização (75s). Resetando estado para evitar loop.`);
+    if (whatsappClients[userId]) {
+      try { await whatsappClients[userId].destroy(); } catch (e) {}
+      delete whatsappClients[userId];
+    }
+    userWhatsappStatus[userId] = 'DISCONNECTED';
+    userWhatsappError[userId] = 'Tempo limite excedido ao abrir o WhatsApp Web. Clique em Conectar novamente.';
   }
 
   res.json({ 
@@ -1273,11 +1332,27 @@ app.get('/api/whatsapp/status', checkTrialActive, async (req, res) => {
 
 app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
-  userWhatsappStartTime[userId] = Date.now();
+  if (userWhatsappStatus[userId] === 'CONNECTED') {
+    return res.json({ success: true, message: 'WhatsApp já está conectado!' });
+  }
+
+  const now = Date.now();
+  // Se já está inicializando há menos de 35s com cliente ativo, não interrompe o boot do Chromium
+  if (
+    userWhatsappStatus[userId] === 'STARTING' &&
+    whatsappClients[userId] &&
+    now - (userWhatsappStartTime[userId] || 0) < 35000
+  ) {
+    return res.json({ success: true, message: 'Inicialização já em andamento. Aguarde o QR Code.' });
+  }
+
+  userWhatsappStartTime[userId] = now;
   userWhatsappStatus[userId] = 'STARTING';
+  userQrCodes[userId] = null;
+  userWhatsappError[userId] = null;
   res.json({ success: true, message: 'Reconexão iniciada.' });
 
-  // 1. Start no OpenWA
+  // 1. Tenta iniciar via OpenWA se disponível; caso contrário, inicia o motor local whatsapp-web.js
   try {
     const sess = await getOpenWASession();
     if (sess) {
@@ -1285,9 +1360,24 @@ app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
         method: 'POST',
         headers: { 'X-API-Key': OPENWA_API_KEY }
       });
+      return;
     }
   } catch (err) {
-    console.warn('Aviso ao iniciar OpenWA:', err.message);
+    // OpenWA não está rodando, segue para whatsapp-web.js local
+  }
+
+  try {
+    if (whatsappClients[userId]) {
+      try { await whatsappClients[userId].destroy(); } catch (e) {}
+      delete whatsappClients[userId];
+    }
+    await new Promise(r => setTimeout(r, 800));
+    await cleanSessionSafely(userId);
+    initUserWhatsApp(userId);
+  } catch (err) {
+    console.error(`[WhatsApp ${userId}] Erro ao reconectar:`, err);
+    userWhatsappStatus[userId] = 'DISCONNECTED';
+    userWhatsappError[userId] = err.message;
   }
 });
 
@@ -1321,6 +1411,7 @@ app.post('/api/whatsapp/disconnect', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
   userWhatsappStatus[userId] = 'DISCONNECTED';
   userQrCodes[userId] = null;
+  userWhatsappError[userId] = null;
 
   try {
     const sess = await getOpenWASession();
@@ -1330,6 +1421,15 @@ app.post('/api/whatsapp/disconnect', checkTrialActive, async (req, res) => {
         headers: { 'X-API-Key': OPENWA_API_KEY }
       });
     }
+  } catch (e) {}
+
+  try {
+    if (whatsappClients[userId]) {
+      try { await whatsappClients[userId].logout(); } catch (e) {}
+      try { await whatsappClients[userId].destroy(); } catch (e) {}
+      delete whatsappClients[userId];
+    }
+    await cleanSessionSafely(userId);
   } catch (e) {
     console.error('Erro no logout do WhatsApp:', e);
   }
@@ -1374,9 +1474,9 @@ app.get('/api/config/default-prompt', (req, res) => {
 });
 
 app.post('/api/config', checkTrialActive, checkProTier, (req, res) => {
-  const { groqApiKey, openaiApiKey, openaiModel, geminiApiKey, geminiModel, aiProvider, autoResponder, aiTrainingPrompt } = req.body;
+  const { groqApiKey, openaiApiKey, openaiModel, geminiApiKey, geminiModel, aiProvider, autoResponder, aiTrainingPrompt, defaultOffer } = req.body;
   const user = dbUsers.find(u => u.id === req.user.id);
-  if (!user.config) user.config = { groqApiKey: '', openaiApiKey: '', openaiModel: 'gpt-4o-mini', geminiApiKey: '', geminiModel: 'gemini-2.0-flash', aiProvider: 'auto', enableAutoResponder: true, aiTrainingPrompt: '' };
+  if (!user.config) user.config = { groqApiKey: '', openaiApiKey: '', openaiModel: 'gpt-4o-mini', geminiApiKey: '', geminiModel: 'gemini-2.0-flash', aiProvider: 'auto', enableAutoResponder: true, aiTrainingPrompt: '', defaultOffer: 'site' };
   
   if (groqApiKey !== undefined) user.config.groqApiKey = typeof groqApiKey === 'string' ? groqApiKey.trim() : '';
   if (openaiApiKey !== undefined) user.config.openaiApiKey = typeof openaiApiKey === 'string' ? openaiApiKey.trim() : '';
@@ -1386,6 +1486,7 @@ app.post('/api/config', checkTrialActive, checkProTier, (req, res) => {
   if (aiProvider !== undefined) user.config.aiProvider = aiProvider;
   if (autoResponder !== undefined) user.config.enableAutoResponder = !!autoResponder;
   if (aiTrainingPrompt !== undefined) user.config.aiTrainingPrompt = aiTrainingPrompt;
+  if (defaultOffer !== undefined) user.config.defaultOffer = defaultOffer;
   
   saveUsers();
   res.json({ success: true, config: getUserConfig(req.user.id) });
@@ -2556,6 +2657,17 @@ app.put('/api/leads/:id/status', checkTrialActive, (req, res) => {
   }
 });
 
+app.put('/api/leads/:id/offer', checkTrialActive, (req, res) => {
+  const lead = dbLeads.find(l => l.userId === req.user.id && (l.id === req.params.id || l.whatsapp === req.params.id));
+  if (lead) {
+    lead.tipoOferta = req.body.tipoOferta || 'site';
+    saveLeads();
+    res.json({ success: true, lead });
+  } else {
+    res.status(404).json({ error: 'Não encontrado' });
+  }
+});
+
 app.post('/api/leads/clean', checkTrialActive, async (req, res) => {
   const userId = req.user.id;
   const waUserId = getEffectiveWaUserId(userId);
@@ -3365,10 +3477,25 @@ Tone de voz escolhido: `;
 
 app.post('/api/ai/generate-lead-approaches', checkTrialActive, async (req, res) => {
   try {
-    const { lead = {}, tone = 'consultivo' } = req.body;
+    const { lead = {}, tone = 'consultivo', offerType: rawOffer = 'site' } = req.body;
     const user = dbUsers.find(u => u.id === req.user.id);
     const rawUserName = (user?.username || 'Vitor').trim();
     const senderName = rawUserName.split(' ')[0] || 'Vitor';
+
+    const offerType = (rawOffer || lead.tipoOferta || 'site').toLowerCase();
+    const isSistema = offerType === 'sistema' || offerType.includes('sistem');
+    const isAutomacao = offerType === 'automacao' || offerType.includes('auto') || offerType.includes('ia');
+    const isSite = !isSistema && !isAutomacao;
+
+    let offerTypeName = 'Criação de Site Profissional & Presença Digital';
+    let offerGoal = 'Captação ativa de novos clientes pelo Google no celular com botão direto pro WhatsApp';
+    if (isSistema) {
+      offerTypeName = 'Sistema de Gestão & Agendamento Online Sob Medida';
+      offerGoal = 'Automatizar agendamentos, ordens de serviço e controle de clientes, eliminando papelada e retrabalho';
+    } else if (isAutomacao) {
+      offerTypeName = 'Automação de Atendimento WhatsApp & Agente IA 24h';
+      offerGoal = 'Atender clientes instantaneamente em 3 segundos 24 horas por dia e agendar orçamentos no piloto automático';
+    }
 
     const companyName = (lead.nome || 'sua empresa').trim();
     const clientName = (lead.contato || lead.nome || 'Amigo').trim().split(' ')[0];
@@ -3381,53 +3508,140 @@ app.post('/api/ai/generate-lead-approaches', checkTrialActive, async (req, res) 
     const config = getUserConfig(req.user.id);
     const hasAiKey = Boolean(config.geminiApiKey || config.groqApiKey || config.openaiApiKey || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY);
 
-    // Fallbacks dinâmicos de alta qualidade caso a IA não esteja configurada ou falhe
-    const fallbackApproaches = [
-      {
-        id: 'curto',
-        title: 'Curta & Casual (2 Linhas)',
-        badge: 'Zero Fricção',
-        tag: 'WhatsApp Natural',
-        angle: 'Mensagem leve e humana, parece enviada por um amigo ou cliente. Ideal para quebrar o vácuo.',
-        text: `Olá, ${clientName}! Tudo bem? Vi que vocês atendem ${niche} em ${city}.\n\nTive uma ideia prática para facilitar o recebimento de orçamentos de vocês direto no WhatsApp. Posso te mandar uma prévia rápida de 30 segundos por aqui?`,
-        audioScript: `Fala ${clientName}, tudo joia? Vi o trabalho da ${companyName} no Maps e tive uma ideia rápida para aumentar os pedidos no Zap de vocês. Gravei esse áudio só pra perguntar: posso te mandar uma demonstração de 30 segundos? Um abraço!`
-      },
-      {
-        id: 'maps_autoridade',
-        title: 'Autoridade & Elogio às Avaliações',
-        badge: 'Maior Resposta',
-        tag: 'Gatilho de Orgulho',
-        angle: 'Cita a reputação real no Google Maps e mostra como captar quem pesquisa no celular.',
-        text: `Olá, equipe da ${companyName}! Tudo bem?\n\nEstava analisando o segmento de ${niche} em ${city} e vi que vocês têm ${rating}. Parabéns pela reputação com os clientes!\n\nReparei que muitos clientes buscam no celular mas não encontram um botão rápido de agendamento/orçamento no Zap. Desenhamos uma demonstração prática pensando na ${companyName}.\n\nPosso te encaminhar o link para dar uma olhada sem compromisso?`,
-        audioScript: `Oi pessoal da ${companyName}, tudo bem? Aqui é o ${senderName}. Estava pesquisando ${niche} aqui na nossa região e me chamou muita atenção as avaliações positivas de vocês no Google! Mas notei uma brecha simples que pode dobrar os contatos de vocês no WhatsApp. Desenhei uma demonstração visual de como resolver isso. Se fizer sentido, me dá um ok que te mando o link!`
-      },
-      {
-        id: 'previa_pronta',
-        title: 'Demonstração Pronta (Curiosidade Máxima)',
-        badge: 'Gatilho Visual',
-        tag: 'Prévia Criada',
-        angle: 'O lead tem extrema curiosidade para ver a demonstração personalizada feita para a própria marca.',
-        text: `Olá, ${clientName}! Como estão as coisas na ${companyName}?\n\nPreparamos uma demonstração exclusiva de presença digital moderna para o setor de ${niche} em ${city}, com carregamento instantâneo no celular e botão de orçamento direto no WhatsApp.\n\nFicou bem dinâmica e leva menos de 1 minuto para ver. Posso te enviar a demonstração por aqui?`,
-        audioScript: `E aí ${clientName}, tudo certo? ${senderName} aqui. Cara, eu montei uma prévia de página no celular personalizada pra ${companyName}, com botão direto pro Zap de vocês. Ficou muito bacana. Posso te mandar o link pra você dar uma olhada rápida?`
-      },
-      {
-        id: 'audio_roteiro',
-        title: 'Roteiro de Áudio Estratégico (25s)',
-        badge: 'Conversão 3x Maior',
-        tag: 'Voz Humana',
-        angle: 'O áudio no WhatsApp elimina qualquer impressão de automação ou spam e gera resposta imediata.',
-        text: `[ROTEIRO PARA GRAVAR EM ÁUDIO DE 20-25s]:\n"Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei excelente a reputação de vocês em ${city}. Identifiquei uma oportunidade simples que outros negócios de ${niche} estão usando para receber orçamentos novos direto no WhatsApp. Preparei uma prévia rápida no celular pra você ver. Se quiser dar uma olhada, me avisa por aqui que te mando o link, beleza? Um abraço!"`,
-        audioScript: `Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei excelente a reputação de vocês em ${city}. Identifiquei uma oportunidade simples que outros negócios de ${niche} estão usando para receber orçamentos novos direto no WhatsApp. Preparei uma prévia rápida no celular pra você ver. Se quiser dar uma olhada, me avisa por aqui que te mando o link, beleza? Um abraço!`
-      }
-    ];
+    // Fallbacks dinâmicos rigorosamente construídos com Contexto -> Interesse -> Conexão -> CTA
+    let fallbackApproaches = [];
+
+    if (isSistema) {
+      fallbackApproaches = [
+        {
+          id: 'curto',
+          title: 'Curta & Casual (2 Linhas)',
+          badge: 'Zero Fricção',
+          tag: 'Gestão & Agendamento',
+          angle: 'Mensagem leve e humana focada em facilitar agendamentos e controle de clientes sem parecer telemarketing.',
+          text: `Olá, ${clientName}! Tudo bem? Vi que vocês atendem ${niche} em ${city}.\n\nDesenvolvemos um sistema simples de agendamento online e controle de clientes direto no celular para o setor de vocês, que elimina confusão de horários e papelada. Posso te mandar uma demonstração rápida de 30 segundos para ver como funciona?`,
+          audioScript: `Fala ${clientName}, tudo joia? Vi o trabalho da ${companyName} no Maps e tive uma ideia rápida para organizar os agendamentos e pedidos no celular de vocês. Gravei esse áudio só pra perguntar: posso te mandar uma demonstração de 30 segundos? Um abraço!`
+        },
+        {
+          id: 'maps_autoridade',
+          title: 'Autoridade & Elogio às Avaliações',
+          badge: 'Maior Resposta',
+          tag: 'Gatilho de Orgulho',
+          angle: 'Elogia a reputação real no Maps e aponta como um sistema sob medida evita perda de horários e pedidos.',
+          text: `Olá, equipe da ${companyName}! Tudo bem?\n\nEstava acompanhando o trabalho de vocês com ${niche} em ${city} e vi que têm ${rating}. Parabéns pelo reconhecimento dos clientes!\n\nConforme o volume de clientes cresce, muitos negócios locais perdem tempo organizando agendamentos e pedidos manualmente. Criamos uma demonstração de um sistema sob medida para a ${companyName} que organiza toda a agenda e histórico com 1 clique.\n\nPosso te mandar uma prévia para você avaliar sem custo?`,
+          audioScript: `Oi pessoal da ${companyName}, tudo bem? Aqui é o ${senderName}. Estava pesquisando ${niche} aqui na nossa região e me chamou muita atenção as avaliações positivas de vocês no Google! Mas notei que na correria muita gente perde tempo marcando horário no papel. Desenhamos um sistema simples que roda no celular e resolve isso. Posso te mandar a demonstração?`
+        },
+        {
+          id: 'previa_pronta',
+          title: 'Demonstração Pronta (Curiosidade)',
+          badge: 'Gatilho Visual',
+          tag: 'Painel Montado',
+          angle: 'Apresenta a tela de demonstração do sistema adaptada para o nicho da empresa.',
+          text: `Olá, ${clientName}! Tudo bem por aí?\n\nPreparamos uma demonstração exclusiva de um sistema de gestão e agendamento online pensado especialmente para a rotina da ${companyName}.\n\nEle roda no celular sem precisar instalar nada e organiza horários e pedidos no automático. Leva menos de 1 minuto para ver. Posso te enviar a demonstração por aqui?`,
+          audioScript: `E aí ${clientName}, tudo certo? ${senderName} aqui. Cara, eu montei uma prévia de painel no celular personalizada pra ${companyName}, para vocês controlarem clientes e horários com 1 clique. Ficou muito bacana. Posso te mandar o link pra você dar uma olhada rápida?`
+        },
+        {
+          id: 'audio_roteiro',
+          title: 'Roteiro de Áudio Estratégico (25s)',
+          badge: 'Conversão 3x Maior',
+          tag: 'Voz Humana',
+          angle: 'O áudio no WhatsApp elimina qualquer impressão de automação ou spam e gera resposta imediata.',
+          text: `[ROTEIRO PARA GRAVAR EM ÁUDIO DE 20-25s]:\n"Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei muito bacana a reputação de vocês em ${city}. Desenvolvemos um sistema simples de agendamento e controle de clientes para negócios de ${niche} que economiza umas 2 horas por dia de quem cuida do WhatsApp. Montei uma demonstração rápida para você ver no celular. Se quiser dar uma olhada, me avisa por aqui que te mando, beleza? Um abraço!"`,
+          audioScript: `Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei muito bacana a reputação de vocês em ${city}. Desenvolvemos um sistema simples de agendamento e controle de clientes para negócios de ${niche} que economiza umas 2 horas por dia. Montei uma demonstração rápida para você ver no celular. Se quiser dar uma olhada, me avisa por aqui que te mando, beleza? Um abraço!`
+        }
+      ];
+    } else if (isAutomacao) {
+      fallbackApproaches = [
+        {
+          id: 'curto',
+          title: 'Curta & Casual (2 Linhas)',
+          badge: 'Zero Fricção',
+          tag: 'Atendente 24h',
+          angle: 'Foco na agilidade instantânea de resposta no WhatsApp sem parecer robótico.',
+          text: `Olá, ${clientName}! Tudo bem? Vi que vocês atendem ${niche} em ${city}.\n\nCriamos um atendente inteligente no WhatsApp que responde seus clientes em 3 segundos 24 horas por dia e agenda orçamentos no piloto automático. Posso te mandar uma demonstração de 30 segundos para ver como ele atende?`,
+          audioScript: `Fala ${clientName}, tudo joia? Vi a ${companyName} no Maps e tive uma ideia rápida para vocês nunca mais perderem clientes fora do horário no Zap. Gravei esse áudio só pra perguntar: posso te mandar uma demonstração de 30 segundos? Um abraço!`
+        },
+        {
+          id: 'maps_autoridade',
+          title: 'Autoridade & Elogio às Avaliações',
+          badge: 'Maior Resposta',
+          tag: 'Gatilho de Orgulho',
+          angle: 'Mostra que a alta procura no Google exige atendimento 24h para não perder clientes para a concorrência.',
+          text: `Olá, equipe da ${companyName}! Tudo bem?\n\nEstava analisando o segmento de ${niche} em ${city} e vi que vocês têm ${rating}. Sensacional a quantidade de clientes elogiando!\n\nSabemos que na correria do dia ou fora do horário comercial, muitos clientes chamam no WhatsApp e acabam esperando, ou vão pro concorrente. Desenhamos uma automação inteligente para a ${companyName} que nunca deixa ninguém no vácuo e fecha orçamentos no automático.\n\nPosso te encaminhar a demonstração de como ela funciona?`,
+          audioScript: `Oi pessoal da ${companyName}, tudo bem? Aqui é o ${senderName}. Estava pesquisando ${niche} aqui na nossa região e me chamou muita atenção as avaliações positivas de vocês no Google! Mas reparei que se alguém chama à noite ou no final de semana, não tem resposta imediata. Montamos uma automação inteligente com IA que atende em 3 segundos e agenda direto. Se fizer sentido, te mando o teste!`
+        },
+        {
+          id: 'previa_pronta',
+          title: 'Demonstração Pronta (Curiosidade)',
+          badge: 'Gatilho Visual',
+          tag: 'Fluxo Ativo',
+          angle: 'Convida para testar o fluxo interativo do robô inteligente na prática.',
+          text: `Olá, ${clientName}! Como estão os atendimentos na ${companyName}?\n\nConfiguramos uma demonstração interativa de um atendente inteligente no WhatsApp para o segmento de ${niche}, capaz de tirar dúvidas, passar informações de serviços e agendar horários 24h por dia.\n\nFicou bem dinâmica e leva menos de 1 minuto para testar. Posso te mandar o teste por aqui?`,
+          audioScript: `E aí ${clientName}, tudo certo? ${senderName} aqui. Cara, eu configurei uma demonstração de um robô inteligente no Zap personalizado pra ${companyName}, que responde e agenda clientes na hora. Ficou muito bacana. Posso te mandar o link de teste pra você ver no celular?`
+        },
+        {
+          id: 'audio_roteiro',
+          title: 'Roteiro de Áudio Estratégico (25s)',
+          badge: 'Conversão 3x Maior',
+          tag: 'Voz Humana',
+          angle: 'O áudio transmite calor humano e remove qualquer suspeita de mensagem automática.',
+          text: `[ROTEIRO PARA GRAVAR EM ÁUDIO DE 20-25s]:\n"Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Cara, estava vendo as avaliações da ${companyName} no Google e achei excelente o trabalho de vocês em ${city}. A gente desenvolveu uma automação de WhatsApp com inteligência artificial para ${niche} que atende clientes na hora, inclusive à noite e nos fins de semana, e já deixa o orçamento agendado. Preparei uma demonstração de teste para você ver. Posso te mandar por aqui? Um abraço!"`,
+          audioScript: `Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Cara, estava vendo as avaliações da ${companyName} no Google e achei excelente o trabalho de vocês em ${city}. A gente desenvolveu uma automação de WhatsApp com inteligência artificial para ${niche} que atende clientes na hora, inclusive à noite e fins de semana. Preparei uma demonstração para você ver no celular. Posso te mandar o link? Um abraço!`
+        }
+      ];
+    } else {
+      // Default: Site
+      fallbackApproaches = [
+        {
+          id: 'curto',
+          title: 'Curta & Casual (2 Linhas)',
+          badge: 'Zero Fricção',
+          tag: 'WhatsApp Natural',
+          angle: 'Mensagem leve e humana, parece enviada por um amigo ou cliente. Ideal para quebrar o vácuo.',
+          text: `Olá, ${clientName}! Tudo bem? Vi que vocês atendem ${niche} em ${city}.\n\nTive uma ideia prática para facilitar o recebimento de orçamentos de vocês direto no WhatsApp. Posso te mandar uma prévia rápida de 30 segundos por aqui?`,
+          audioScript: `Fala ${clientName}, tudo joia? Vi o trabalho da ${companyName} no Maps e tive uma ideia rápida para aumentar os pedidos no Zap de vocês. Gravei esse áudio só pra perguntar: posso te mandar uma demonstração de 30 segundos? Um abraço!`
+        },
+        {
+          id: 'maps_autoridade',
+          title: 'Autoridade & Elogio às Avaliações',
+          badge: 'Maior Resposta',
+          tag: 'Gatilho de Orgulho',
+          angle: 'Cita a reputação real no Google Maps e mostra como captar quem pesquisa no celular.',
+          text: `Olá, equipe da ${companyName}! Tudo bem?\n\nEstava analisando o segmento de ${niche} em ${city} e vi que vocês têm ${rating}. Parabéns pela reputação com os clientes!\n\nReparei que muitos clientes buscam no celular mas não encontram um botão rápido de agendamento/orçamento no Zap. Desenhamos uma demonstração prática pensando na ${companyName}.\n\nPosso te encaminhar o link para dar uma olhada sem compromisso?`,
+          audioScript: `Oi pessoal da ${companyName}, tudo bem? Aqui é o ${senderName}. Estava pesquisando ${niche} aqui na nossa região e me chamou muita atenção as avaliações positivas de vocês no Google! Mas notei uma brecha simples que pode dobrar os contatos de vocês no WhatsApp. Desenhei uma demonstração visual de como resolver isso. Se fizer sentido, me dá um ok que te mando o link!`
+        },
+        {
+          id: 'previa_pronta',
+          title: 'Demonstração Pronta (Curiosidade Máxima)',
+          badge: 'Gatilho Visual',
+          tag: 'Prévia Criada',
+          angle: 'O lead tem extrema curiosidade para ver a demonstração personalizada feita para a própria marca.',
+          text: `Olá, ${clientName}! Como estão as coisas na ${companyName}?\n\nPreparamos uma demonstração exclusiva de presença digital moderna para o setor de ${niche} em ${city}, com carregamento instantâneo no celular e botão de orçamento direto no WhatsApp.\n\nFicou bem dinâmica e leva menos de 1 minuto para ver. Posso te enviar a demonstração por aqui?`,
+          audioScript: `E aí ${clientName}, tudo certo? ${senderName} aqui. Cara, eu montei uma prévia de página no celular personalizada pra ${companyName}, com botão direto pro Zap de vocês. Ficou muito bacana. Posso te mandar o link pra você dar uma olhada rápida?`
+        },
+        {
+          id: 'audio_roteiro',
+          title: 'Roteiro de Áudio Estratégico (25s)',
+          badge: 'Conversão 3x Maior',
+          tag: 'Voz Humana',
+          angle: 'O áudio no WhatsApp elimina qualquer impressão de automação ou spam e gera resposta imediata.',
+          text: `[ROTEIRO PARA GRAVAR EM ÁUDIO DE 20-25s]:\n"Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei excelente a reputação de vocês em ${city}. Identifiquei uma oportunidade simples que outros negócios de ${niche} estão usando para receber orçamentos novos direto no WhatsApp. Preparei uma prévia rápida no celular pra você ver. Se quiser dar uma olhada, me avisa por aqui que te mando o link, beleza? Um abraço!"`,
+          audioScript: `Fala ${clientName}, tudo joia? Aqui é o ${senderName}. Estava dando uma olhada aqui no Google na ${companyName} e achei excelente a reputação de vocês em ${city}. Identifiquei uma oportunidade simples que outros negócios de ${niche} estão usando para receber orçamentos novos direto no WhatsApp. Preparei uma prévia rápida no celular pra você ver. Se quiser dar uma olhada, me avisa por aqui que te mando o link, beleza? Um abraço!`
+        }
+      ];
+    }
 
     if (!hasAiKey) {
-      return res.json({ approaches: fallbackApproaches });
+      return res.json({ approaches: fallbackApproaches, offerType, offerTypeName });
     }
 
     try {
       const prompt = `Você é o maior especialista em Copywriting e Prospecção B2B de Alta Conversão no WhatsApp (Edição 2026).
-Sua missão é gerar exatamente 4 abordagens ÚNICAS e HIPER-PERSONALIZADAS para este lead real:
+Sua missão é gerar exatamente 4 abordagens ÚNICAS e HIPER-PERSONALIZADAS para este lead real, seguindo ESTRITAMENTE o Framework 4C (Contexto, Interesse/Curiosidade, Conexão, CTA).
+
+PRODUTO/SOLUÇÃO QUE ESTAMOS VENDENDO NESTA PROSPECÇÃO:
+- Tipo de Oferta: "${offerTypeName}"
+- Objetivo Comercial da Oferta: "${offerGoal}"
 
 DADOS DO LEAD:
 - Empresa: "${companyName}"
@@ -3438,15 +3652,17 @@ DADOS DO LEAD:
 - Possui Site Atual: ${hasSite ? 'Sim' : 'Não possui site moderno'}
 - Remetente: "${senderName}"
 
-REGRAS DE OURO:
-1. NUNCA soe como telemarketing, vendedor desesperado ou bot genérico.
-2. Seja natural, humano, direto, casual e use espaçamento limpo de WhatsApp.
-3. Termine SEMPRE com uma pergunta curta de micro-ação pedindo autorização para mandar a prévia.
-4. Nunca cite preço ou venda o serviço na primeira mensagem.
-5. Cada uma das 4 abordagens deve explorar um ângulo diferente:
+REGRAS DE OURO OBRIGATÓRIAS (FRAMEWORK 4C):
+1. CONTEXTO: Toda mensagem deve citar um fato específico e real da empresa no Maps/nicho/cidade.
+2. INTERESSE (CURIOSIDADE): Despertar a curiosidade especificamente sobre ${offerTypeName}, sem textão.
+3. CONEXÃO: Ligar ao benefício direto de faturamento, novos clientes ou ganho de tempo na rotina.
+4. CTA (CHAMADA PARA AÇÃO): Terminar SEMPRE com uma pergunta curta pedindo micro-ação (autorização para ver uma demonstração rápida de 30s/1 minuto).
+5. NUNCA soe como telemarketing ou robô de spam. Use linguagem natural e casual de WhatsApp.
+6. NUNCA cite preço na primeira mensagem.
+7. As 4 abordagens devem explorar os 4 ângulos:
    - 1. Curta & Casual (2 a 3 linhas, zero fricção)
    - 2. Autoridade & Elogio às Avaliações do Maps (citação direta das notas e reviews reais)
-   - 3. Demonstração Pronta (Gatilho da Curiosidade, já montou uma prévia da empresa)
+   - 3. Demonstração Pronta (Gatilho da Curiosidade, já montou uma demonstração personalizada da solução para a empresa)
    - 4. Roteiro de Áudio Estratégico (O que a pessoa deve falar num áudio de 20 a 25 segundos)
 
 Retorne EXCLUSIVAMENTE um JSON válido no formato:
@@ -3456,8 +3672,8 @@ Retorne EXCLUSIVAMENTE um JSON válido no formato:
       "id": "curto",
       "title": "Curta & Casual (2 Linhas)",
       "badge": "Zero Fricção",
-      "tag": "WhatsApp Natural",
-      "angle": "Explicação curta do ângulo",
+      "tag": "${offerTypeName.split(' ')[0]}",
+      "angle": "Explicação curta do ângulo 4C",
       "text": "Texto completo da mensagem para o WhatsApp...",
       "audioScript": "Texto curto para falar em áudio..."
     },
@@ -3466,7 +3682,7 @@ Retorne EXCLUSIVAMENTE um JSON válido no formato:
       "title": "Autoridade & Elogio ao Maps",
       "badge": "Maior Resposta",
       "tag": "Gatilho de Orgulho",
-      "angle": "Explicação curta do ângulo",
+      "angle": "Explicação curta do ângulo 4C",
       "text": "Texto completo...",
       "audioScript": "Texto para áudio..."
     },
@@ -3474,8 +3690,8 @@ Retorne EXCLUSIVAMENTE um JSON válido no formato:
       "id": "previa_pronta",
       "title": "Demonstração Pronta",
       "badge": "Gatilho Visual",
-      "tag": "Prévia Criada",
-      "angle": "Explicação curta do ângulo",
+      "tag": "Demonstração Criada",
+      "angle": "Explicação curta do ângulo 4C",
       "text": "Texto completo...",
       "audioScript": "Texto para áudio..."
     },
@@ -3484,7 +3700,7 @@ Retorne EXCLUSIVAMENTE um JSON válido no formato:
       "title": "Roteiro de Áudio Estratégico",
       "badge": "Conversão 3x Maior",
       "tag": "Voz Humana",
-      "angle": "Explicação curta do ângulo",
+      "angle": "Explicação curta do ângulo 4C",
       "text": "Roteiro de áudio formatado...",
       "audioScript": "Texto exato a ser falado..."
     }
@@ -3507,12 +3723,12 @@ Retorne EXCLUSIVAMENTE um JSON válido no formato:
       }
       const parsed = JSON.parse(rawContent);
       if (parsed && Array.isArray(parsed.approaches) && parsed.approaches.length > 0) {
-        return res.json({ approaches: parsed.approaches });
+        return res.json({ approaches: parsed.approaches, offerType, offerTypeName });
       }
-      return res.json({ approaches: fallbackApproaches });
+      return res.json({ approaches: fallbackApproaches, offerType, offerTypeName });
     } catch (aiErr) {
       console.warn('[AI Approach] Falha na IA, usando gerador heurístico:', aiErr.message);
-      return res.json({ approaches: fallbackApproaches });
+      return res.json({ approaches: fallbackApproaches, offerType, offerTypeName });
     }
   } catch (error) {
     res.status(500).json({ error: error.message });
@@ -3549,25 +3765,30 @@ app.post('/api/ai/generate-batch-templates', checkTrialActive, checkProTier, asy
 
     const generateChunk = async (chunkQty, index) => {
       const angle = ANGLES[index % ANGLES.length];
-      const prompt = `Você é um SDR especialista em abordagens comerciais de altíssima conversão pelo WhatsApp.
+      const prompt = `Você é um SDR especialista em abordagens comerciais B2B de altíssima conversão pelo WhatsApp (Manual 2026 - Framework 4C).
 Sua tarefa é criar exatamente ${chunkQty} variações ÚNICAS, extremamente HUMANAS, curtas e envolventes de primeiro contato para prospecção fria no nicho de "${niche}".
 
+SOLUÇÃO / OFERTA QUE ESTAMOS OFERECENDO: "${service}".
+REMETENTE / CONSULTOR: "${salesperson}".
 ÂNGULO PRINCIPAL DESTE LOTE: ${angle}.
 Tom solicitado: "${tone}".
 
-DIRETRIZES DE OURO (MUITO IMPORTANTE PARA NÃO PARECER SPAM):
-1. ESCREVA COMO UMA PESSOA REAL conversando no WhatsApp (amigável, direta, casual).
-2. NUNCA use clichês robóticos como "criação de sites estratégicos", "modelo exclusivo sem custo", "seu perfil está incrível", "passar mais credibilidade".
-3. Mantenha a mensagem CURTA (apenas 2 a 3 frases rápidas). No WhatsApp mensagens longas são ignoradas.
-4. O objetivo exclusivo desta primeira mensagem é ABRIR UMA CONVERSA (fazer o lead responder), mostrando que você conhece o negócio deles.
-5. Termine SEMPRE com uma pergunta leve e natural que seja muito fácil e rápida de responder.
-6. Use e intercale variáveis de template para preenchimento dinâmico:
+ESTRUTURA OBRIGATÓRIA DE CADA MENSAGEM (FRAMEWORK 4C):
+1. CONTEXTO: Citar de forma natural que viu a {empresa} no segmento de {nicho} em {cidade}.
+2. INTERESSE (CURIOSIDADE): Despertar curiosidade prática sobre "${service}" em 1 linha, sem textão.
+3. CONEXÃO: Conectar ao ganho de faturamento, captação de clientes ou economia de tempo na rotina.
+4. CTA (CHAMADA PARA AÇÃO): Terminar SEMPRE com uma pergunta curta pedindo permissão para mandar uma demonstração/prévia rápida (ex: "Posso te mandar uma prévia de 30s?").
+
+DIRETRIZES DE OURO (PARA NÃO PARECER SPAM):
+1. ESCREVA COMO UMA PESSOA REAL conversando no WhatsApp (amigável, direta, casual, 2 a 3 frases curtas).
+2. NUNCA cite preços no primeiro contato.
+3. Use e intercale variáveis de template para preenchimento dinâmico:
    - {saudacao} (ex: "Oi", "Olá", "Tudo bem?")
    - {nome} ou {empresa} (nome da empresa do lead)
    - {nicho} (ex: "${niche}")
    - {cidade} (região do lead)
    - {emoji_oi} ou {emoji} (emojis leves)
-7. Não retorne markdown fora do JSON.
+4. Não retorne markdown fora do JSON.
 
 Retorne EXCLUSIVAMENTE um objeto JSON válido no formato:
 {
@@ -3660,9 +3881,13 @@ app.post('/api/chat', checkTrialActive, async (req, res) => {
     const hasAiKey = Boolean(config.geminiApiKey || config.groqApiKey || config.openaiApiKey || process.env.OPENAI_API_KEY || process.env.GROQ_API_KEY || process.env.GEMINI_API_KEY);
     if (!hasAiKey) return res.status(400).json({ error: 'Chave da API não configurada. Configure sua chave em Configurações.' });
     
+    const user = dbUsers.find(u => u.id === req.user.id);
+    const publicBaseUrl = process.env.PUBLIC_URL || process.env.APP_URL || (config.hostgatorDomain ? `https://${config.hostgatorDomain}` : '');
+    const systemPrompt = buildAlphaStudioPrompt(leadInfo || {}, user, publicBaseUrl, config.aiTrainingPrompt);
+
     const completion = await createAiCompletion(req.user.id, {
       messages: [
-        { role: "system", content: `Você é um SDR Especialista em vendas B2B via WhatsApp. Informações do cliente: ${JSON.stringify(leadInfo || {})}` },
+        { role: "system", content: systemPrompt },
         ...(history || []),
         { role: "user", content: message }
       ],

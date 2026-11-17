@@ -569,19 +569,29 @@ export default function LeadScannerSettings() {
                       </button>
                     </div>
                   </div>
-                ) : (waData.status === 'STARTING' || isReconnecting) ? (
+                ) : (waData.status === 'STARTING' || waData.status === 'CONNECTING' || isReconnecting) ? (
                   <div className="text-center space-y-4 py-6">
                     <div className="w-16 h-16 bg-purple-500/10 rounded-full flex items-center justify-center mx-auto border border-purple-500/20 text-purple-400">
                       <RefreshCcw size={28} className="animate-spin text-purple-400" />
                     </div>
                     <div>
-                      <h4 className="font-bold text-lg text-white">Iniciando WhatsApp...</h4>
+                      <h4 className="font-bold text-lg text-white">
+                        {waData.status === 'CONNECTING' ? 'Sincronizando WhatsApp...' : 'Iniciando WhatsApp...'}
+                      </h4>
                       <p className="text-xs text-purple-300/80 mt-1 max-w-sm mx-auto">
-                        Carregando o WhatsApp Web e gerando a sessão segura. O QR Code aparecerá em aproximadamente 10 a 15 segundos...
+                        Carregando o WhatsApp Web e gerando a sessão segura. O QR Code aparecerá em aproximadamente 10 a 20 segundos...
                       </p>
                     </div>
                     <div className="w-48 h-1.5 bg-white/10 rounded-full mx-auto overflow-hidden">
                       <div className="w-full h-full bg-gradient-to-r from-purple-500 via-indigo-400 to-emerald-400 animate-pulse"></div>
+                    </div>
+                    <div className="pt-2">
+                      <button
+                        onClick={handleDisconnect}
+                        className="px-4 py-1.5 text-xs font-semibold text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all"
+                      >
+                        Cancelar / Reiniciar Sessão
+                      </button>
                     </div>
                   </div>
                 ) : (
@@ -592,6 +602,11 @@ export default function LeadScannerSettings() {
                     <div>
                       <h4 className="font-bold text-lg text-white">WhatsApp Desconectado</h4>
                       <p className="text-xs text-gray-400 mt-1">Inicie uma nova sessão para conectar seu número de WhatsApp.</p>
+                      {waData.error && (
+                        <p className="text-xs text-red-400 mt-2 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-1.5 max-w-md mx-auto">
+                          {waData.error}
+                        </p>
+                      )}
                     </div>
                     <button 
                       onClick={handleReconnect} 

@@ -2,20 +2,50 @@ import React, { useState, useEffect } from 'react';
 import { 
   X, Sparkles, MessageSquare, Copy, Check, Send, 
   ExternalLink, Mic, Star, MapPin, CheckCircle, RefreshCcw, 
-  Flame, ShieldCheck, HelpCircle, ArrowUpRight, Zap
+  Flame, ShieldCheck, HelpCircle, ArrowUpRight, Zap,
+  Globe, Layout, Bot, Calendar, ArrowRight
 } from 'lucide-react';
 
-export default function LeadOutreachModal({ lead, onClose }) {
+const OFFER_OPTIONS = [
+  {
+    id: 'site',
+    label: 'Site Profissional & Google',
+    shortLabel: '🌐 Site Profissional',
+    icon: Globe,
+    color: 'purple',
+    desc: 'Página moderna no celular com botão direto pro WhatsApp para captar pesquisas do Google.'
+  },
+  {
+    id: 'sistema',
+    label: 'Sistema de Gestão & Agenda',
+    shortLabel: '💻 Sistema / Agenda',
+    icon: Layout,
+    color: 'blue',
+    desc: 'Painel de agendamento online, controle de clientes, ordens de serviço e histórico sem papelada.'
+  },
+  {
+    id: 'automacao',
+    label: 'Automação WhatsApp & IA 24h',
+    shortLabel: '🤖 Automação IA 24h',
+    icon: Bot,
+    color: 'emerald',
+    desc: 'Atendente inteligente que responde em 3 segundos 24h por dia, tira dúvidas e agenda no piloto automático.'
+  }
+];
+
+export default function LeadOutreachModal({ lead, onClose, onLeadUpdated }) {
+  const [offerType, setOfferType] = useState((lead?.tipoOferta || 'site').toLowerCase());
   const [approaches, setApproaches] = useState([]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
   const [copiedKey, setCopiedKey] = useState(null);
   const [customText, setCustomText] = useState('');
+  const [activeTab, setActiveTab] = useState('abertura'); // 'abertura' | 'funil_reuniao'
 
   const cleanPhone = lead?.whatsapp ? lead.whatsapp.replace(/\D/g, '') : '';
   const formattedPhone = cleanPhone.startsWith('55') ? cleanPhone : (cleanPhone ? `55${cleanPhone}` : '');
 
-  const fetchApproaches = async () => {
+  const fetchApproaches = async (targetOffer = offerType) => {
     setIsLoading(true);
     try {
       const token = localStorage.getItem('sdr_jwt_token');
@@ -25,7 +55,7 @@ export default function LeadOutreachModal({ lead, onClose }) {
           'Content-Type': 'application/json',
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
-        body: JSON.stringify({ lead })
+        body: JSON.stringify({ lead: { ...lead, tipoOferta: targetOffer }, offerType: targetOffer })
       });
       const data = await res.json();
       if (data.approaches && data.approaches.length > 0) {
@@ -41,9 +71,35 @@ export default function LeadOutreachModal({ lead, onClose }) {
 
   useEffect(() => {
     if (lead) {
-      fetchApproaches();
+      const initialOffer = (lead.tipoOferta || 'site').toLowerCase();
+      setOfferType(initialOffer);
+      fetchApproaches(initialOffer);
     }
   }, [lead]);
+
+  const handleSelectOffer = async (newOffer) => {
+    setOfferType(newOffer);
+    fetchApproaches(newOffer);
+    if (lead?.id) {
+      try {
+        const token = localStorage.getItem('sdr_jwt_token');
+        const res = await fetch(`/api/leads/${lead.id}/offer`, {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({ tipoOferta: newOffer })
+        });
+        if (res.ok && onLeadUpdated) {
+          const data = await res.json();
+          if (data.lead) onLeadUpdated(data.lead);
+        }
+      } catch (e) {
+        console.error('Erro ao salvar tipo de oferta:', e);
+      }
+    }
+  };
 
   const handleCopy = (text, key) => {
     navigator.clipboard.writeText(text);
@@ -61,21 +117,56 @@ export default function LeadOutreachModal({ lead, onClose }) {
   };
 
   const currentApproach = approaches[selectedIdx] || null;
+  const companyName = lead?.nome || 'sua empresa';
+  const clientName = (lead?.contato || lead?.nome || 'Amigo').trim().split(' ')[0];
+  const niche = lead?.nicho || 'seu segmento';
+  const previewLink = lead?.id ? `${window.location.origin}/preview/${lead.id}` : '[Link da Demonstração]';
+
+  // Etapas de condução até a Reunião de 15 Minutos adaptadas para a Oferta escolhida
+  const funnelSteps = [
+    {
+      step: 'Etapa 1',
+      title: 'Cliente Autorizou ("Pode mandar" / "Quero ver")',
+      badge: 'Envio da Prévia + Pergunta Diagnóstica',
+      desc: 'Envie a demonstração imediatamente e faça uma pergunta simples sobre o cenário atual para manter a conversa viva.',
+      script: offerType === 'sistema'
+        ? `Perfeito, ${clientName}! 😊 Preparamos essa demonstração do painel de gestão e agendamento pensando exatamente na rotina da ${companyName}:\n\n${previewLink}\n\nDá uma olhadinha rápida no celular! Hoje vocês ainda controlam os horários e clientes manualmente no WhatsApp/planilha ou já usam algum sistema?`
+        : offerType === 'automacao'
+        ? `Perfeito, ${clientName}! 😊 Configuramos essa demonstração do Atendente Inteligente 24h pensando no atendimento da ${companyName}:\n\n${previewLink}\n\nDá uma olhadinha de 1 minuto! Hoje vocês costumam receber muitas mensagens de clientes fora do horário comercial ou na correria do dia?`
+        : `Perfeito, ${clientName}! 😊 Preparamos essa demonstração visual pensando exatamente na ${companyName} e no segmento de ${niche}:\n\n${previewLink}\n\nDá uma olhadinha de 1 minuto no celular e me fala sinceramente o que achou! Hoje a maioria dos clientes de vocês chega por indicação ou pelo Google?`
+    },
+    {
+      step: 'Etapa 2',
+      title: 'Convite para Reunião de 15 Minutos (Alternativa Dupla)',
+      badge: 'Momento Crucial • Fechamento de Agenda',
+      desc: 'Assim que o cliente responder ou elogiar, convide para uma chamada rápida de 15 minutos oferecendo 2 opções de horário.',
+      script: `${clientName}, que ótimo que fez sentido! Com base nisso que você me contou, o nosso especialista técnico consegue entrar em uma chamada rápida de 15 minutos com você pelo WhatsApp ou Google Meet para compartilhar a tela, mostrar como essa solução funcionaria na prática na ${companyName} e te passar os valores certinhos.\n\nAmanhã às 14h ou às 16h30 fica melhor para você?`
+    },
+    {
+      step: 'Etapa 3',
+      title: 'Confirmação da Reunião & Transbordo ([HANDOFF])',
+      badge: 'Reunião Confirmada',
+      desc: 'Quando o cliente escolher o horário, confirme imediatamente e gere o compromisso para garantir o comparecimento (Show Rate).',
+      script: `Perfeito, ${clientName}! Ficou agendado então para amanhã nesse horário. Já deixei reservado na agenda do nosso especialista para te chamar aqui no WhatsApp com o link da sala.\n\nLeva apenas 15 minutinhos e vai ser bem produtivo para a ${companyName}. Até amanhã!`
+    }
+  ];
 
   return (
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-[#121218] border border-white/10 rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[90vh] overflow-hidden">
+      <div className="bg-[#121218] border border-white/10 rounded-2xl w-full max-w-4xl shadow-2xl flex flex-col max-h-[92vh] overflow-hidden">
         
         {/* Modal Header */}
-        <div className="p-6 border-b border-white/10 bg-gradient-to-r from-purple-900/30 via-black to-blue-900/20 flex items-start justify-between">
+        <div className="p-5 border-b border-white/10 bg-gradient-to-r from-purple-900/30 via-black to-blue-900/20 flex items-start justify-between">
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className="px-2.5 py-0.5 rounded-full bg-purple-500/20 border border-purple-500/30 text-purple-300 text-xs font-bold flex items-center gap-1">
                 <Sparkles size={12} className="text-amber-400" /> Estúdio de Abordagens IA
               </span>
-              <span className="text-xs text-gray-400">• Metodologia 4C & Manual 2026</span>
+              <span className="px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-bold">
+                Framework 4C → Reunião 15 Min
+              </span>
             </div>
-            <h2 className="text-2xl font-extrabold text-white flex items-center gap-2">
+            <h2 className="text-xl md:text-2xl font-extrabold text-white flex items-center gap-2">
               {lead?.nome || 'Lead Selecionado'}
             </h2>
             <div className="flex flex-wrap items-center gap-3 text-xs text-gray-400">
@@ -84,11 +175,11 @@ export default function LeadOutreachModal({ lead, onClose }) {
               </span>
               <span>•</span>
               <span className="text-gray-300">Nicho: <strong>{lead?.nicho || 'Geral'}</strong></span>
-              {lead?.avaliacao && (
+              {(lead?.avaliacao || lead?.nota) && (
                 <>
                   <span>•</span>
                   <span className="flex items-center gap-1 text-amber-400 font-semibold">
-                    <Star size={12} className="fill-amber-400" /> {lead.avaliacao}
+                    <Star size={12} className="fill-amber-400" /> {lead.avaliacao || `${lead.nota} (${lead.reviews || 0} aval.)`}
                   </span>
                 </>
               )}
@@ -105,7 +196,7 @@ export default function LeadOutreachModal({ lead, onClose }) {
 
           <div className="flex items-center gap-2">
             <button
-              onClick={fetchApproaches}
+              onClick={() => fetchApproaches(offerType)}
               disabled={isLoading}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-white/5 border border-white/10 text-gray-300 hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
               title="Gerar novas variações com IA"
@@ -123,135 +214,256 @@ export default function LeadOutreachModal({ lead, onClose }) {
         </div>
 
         {/* Modal Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6 custom-scrollbar">
-          {isLoading ? (
-            <div className="py-20 flex flex-col items-center justify-center text-center space-y-3">
-              <RefreshCcw size={36} className="text-purple-400 animate-spin" />
-              <p className="text-white font-bold text-base">Analisando os dados do lead...</p>
-              <p className="text-xs text-gray-400 max-w-md">
-                A IA está cruzando a nota do Google Maps, o nicho de {lead?.nicho} e gerando 4 abordagens sob medida para converter no WhatsApp.
-              </p>
+        <div className="flex-1 overflow-y-auto p-6 space-y-5 custom-scrollbar">
+          
+          {/* STEP 1: SELETOR DE OFERTA COMERCIAL */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-bold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
+                <Zap size={13} className="text-amber-400" /> 1. O que você quer vender para este cliente?
+              </label>
+              <span className="text-[11px] text-gray-400">A IA adapta a abordagem e o bot para a oferta escolhida</span>
             </div>
-          ) : (
-            <>
-              {/* Selector Tabs */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-                {approaches.map((app, idx) => {
-                  const isSelected = selectedIdx === idx;
-                  return (
-                    <button
-                      key={idx}
-                      onClick={() => {
-                        setSelectedIdx(idx);
-                        setCustomText(app.text);
-                      }}
-                      className={`p-3 rounded-xl border text-left transition-all duration-200 relative overflow-hidden ${
-                        isSelected 
-                          ? 'bg-gradient-to-br from-purple-600/30 to-blue-600/20 border-purple-500/50 shadow-lg shadow-purple-900/20'
-                          : 'bg-white/5 border-white/5 hover:border-white/10 hover:bg-white/10'
-                      }`}
-                    >
-                      <span className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md inline-block mb-1.5 ${
-                        isSelected ? 'bg-purple-500/30 text-purple-200 border border-purple-400/30' : 'bg-white/10 text-gray-400'
-                      }`}>
-                        {app.badge}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+              {OFFER_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const isSelected = offerType === opt.id;
+                const activeStyles = {
+                  purple: 'bg-purple-600/25 border-purple-500 text-white shadow-lg shadow-purple-900/20',
+                  blue: 'bg-blue-600/25 border-blue-500 text-white shadow-lg shadow-blue-900/20',
+                  emerald: 'bg-emerald-600/25 border-emerald-500 text-white shadow-lg shadow-emerald-900/20'
+                }[opt.color];
+
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleSelectOffer(opt.id)}
+                    className={`p-3 rounded-xl border text-left transition-all flex flex-col justify-between ${
+                      isSelected
+                        ? activeStyles
+                        : 'bg-white/5 border-white/10 text-gray-400 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-xs font-extrabold flex items-center gap-1.5 text-white">
+                        <Icon size={14} className={isSelected ? 'text-amber-300' : 'text-gray-400'} />
+                        {opt.label}
                       </span>
-                      <p className="text-xs font-bold text-white truncate">{app.title}</p>
-                      <p className="text-[10px] text-gray-400 mt-0.5 truncate">{app.tag}</p>
-                    </button>
-                  );
-                })}
+                      {isSelected && (
+                        <span className="text-[9px] uppercase font-extrabold px-1.5 py-0.5 rounded bg-white/20 text-white">
+                          Ativo
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-gray-300/90 leading-snug">{opt.desc}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* SUB-TABS: ABERTURA 4C vs FUNIL REUNIÃO 15 MIN */}
+          <div className="flex items-center gap-2 border-b border-white/10 pb-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab('abertura')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                activeTab === 'abertura'
+                  ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30'
+                  : 'bg-white/5 text-gray-400 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <MessageSquare size={14} /> 1º Contato: Abordagens 4C (Quebra-Gelo)
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('funil_reuniao')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                activeTab === 'funil_reuniao'
+                  ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
+                  : 'bg-white/5 text-gray-400 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Calendar size={14} /> Condução: Levar até a Reunião de 15 Min
+            </button>
+          </div>
+
+          {activeTab === 'abertura' ? (
+            isLoading ? (
+              <div className="py-16 flex flex-col items-center justify-center text-center space-y-3">
+                <RefreshCcw size={36} className="text-purple-400 animate-spin" />
+                <p className="text-white font-bold text-base">Gerando 4 abordagens no Framework 4C...</p>
+                <p className="text-xs text-gray-400 max-w-md">
+                  Personalizando Contexto, Interesse, Conexão e CTA de <strong>{OFFER_OPTIONS.find(o => o.id === offerType)?.label}</strong> para {lead?.nome}.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* Selector Tabs */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                  {approaches.map((app, idx) => {
+                    const isSelected = selectedIdx === idx;
+                    return (
+                      <button
+                        key={idx}
+                        onClick={() => {
+                          setSelectedIdx(idx);
+                          setCustomText(app.text);
+                        }}
+                        className={`p-3 rounded-xl border text-left transition-all duration-200 relative overflow-hidden ${
+                          isSelected 
+                            ? 'bg-gradient-to-br from-purple-600/30 to-blue-600/20 border-purple-500/50 shadow-lg shadow-purple-900/20'
+                            : 'bg-white/5 border-white/5 hover:border-white/10 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className={`text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded-md inline-block mb-1.5 ${
+                          isSelected ? 'bg-purple-500/30 text-purple-200 border border-purple-400/30' : 'bg-white/10 text-gray-400'
+                        }`}>
+                          {app.badge}
+                        </span>
+                        <p className="text-xs font-bold text-white truncate">{app.title}</p>
+                        <p className="text-[10px] text-gray-400 mt-0.5 truncate">{app.tag}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Active Approach Display */}
+                {currentApproach && (
+                  <div className="space-y-4">
+                    {/* Angle Explanation */}
+                    <div className="bg-white/5 border border-white/5 rounded-xl p-3 text-xs flex items-center justify-between gap-4">
+                      <div className="flex items-center gap-2">
+                        <Zap size={15} className="text-amber-400 shrink-0" />
+                        <span className="text-gray-300">
+                          <strong>Estratégia 4C deste ângulo:</strong> {currentApproach.angle}
+                        </span>
+                      </div>
+                      <span className="text-purple-400 font-bold shrink-0">
+                        {OFFER_OPTIONS.find(o => o.id === offerType)?.shortLabel}
+                      </span>
+                    </div>
+
+                    {/* Editable Message Box */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-xs">
+                        <label className="font-bold text-gray-300 flex items-center gap-1.5">
+                          <MessageSquare size={14} className="text-purple-400" /> Mensagem Pronta para Envio:
+                        </label>
+                        <span className="text-[11px] text-gray-500">
+                          {customText.length} caracteres • {customText.split('\n').filter(Boolean).length} parágrafos
+                        </span>
+                      </div>
+
+                      <textarea
+                        value={customText}
+                        onChange={(e) => setCustomText(e.target.value)}
+                        rows={6}
+                        className="w-full bg-black/60 border border-white/10 rounded-xl p-4 font-mono text-sm text-gray-200 focus:border-purple-500 focus:outline-none leading-relaxed resize-y selection:bg-purple-600/40"
+                      />
+                    </div>
+
+                    {/* Audio Script Card (If applicable) */}
+                    {currentApproach.audioScript && (
+                      <div className="bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/20 rounded-xl p-4 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                            <Mic size={14} className="text-amber-400" /> Roteiro para Gravar em Áudio (20 a 25 segundos)
+                          </span>
+                          <button
+                            onClick={() => handleCopy(currentApproach.audioScript, 'audio_script')}
+                            className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
+                          >
+                            {copiedKey === 'audio_script' ? <Check size={12} /> : <Copy size={12} />}
+                            {copiedKey === 'audio_script' ? 'Copiado!' : 'Copiar Roteiro'}
+                          </button>
+                        </div>
+                        <p className="text-xs text-gray-300 italic leading-relaxed">
+                          "{currentApproach.audioScript}"
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Audit Quality Checklist 4C */}
+                    <div className="bg-[#0e0e14] border border-white/5 rounded-xl p-3.5">
+                      <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">
+                        Estrutura Obrigatória 4C Validada:
+                      </p>
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+                        <div className="flex items-center gap-1.5 text-emerald-400">
+                          <CheckCircle size={13} />
+                          <span>1. Contexto Real</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-emerald-400">
+                          <CheckCircle size={13} />
+                          <span>2. Interesse & Oferta</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-emerald-400">
+                          <CheckCircle size={13} />
+                          <span>3. Conexão de Valor</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 text-emerald-400">
+                          <CheckCircle size={13} />
+                          <span>4. CTA Micro-Ação</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )
+          ) : (
+            /* ABA 2: FUNIL DE CONDUÇÃO ATÉ A REUNIÃO DE 15 MINUTOS */
+            <div className="space-y-4">
+              <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 text-xs text-gray-300 leading-relaxed">
+                <strong className="text-emerald-400 block mb-1">🎯 Como Conduzir o Cliente até a Reunião de 15 Minutos:</strong>
+                Quando o cliente responder à primeira mensagem, o Agente IA no WhatsApp já conduzirá essas etapas automaticamente. Se você estiver atendendo manualmente, basta copiar e enviar as mensagens abaixo:
               </div>
 
-              {/* Active Approach Display */}
-              {currentApproach && (
-                <div className="space-y-4">
-                  {/* Angle Explanation */}
-                  <div className="bg-white/5 border border-white/5 rounded-xl p-3 text-xs flex items-center justify-between gap-4">
+              {funnelSteps.map((st, i) => (
+                <div key={i} className="bg-white/5 border border-white/10 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      <Zap size={15} className="text-amber-400 shrink-0" />
-                      <span className="text-gray-300">
-                        <strong>Estratégia deste ângulo:</strong> {currentApproach.angle}
+                      <span className="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold text-xs">
+                        {st.step}
                       </span>
+                      <h4 className="text-sm font-bold text-white">{st.title}</h4>
                     </div>
-                    <span className="text-purple-400 font-bold shrink-0">Formato WhatsApp</span>
+                    <span className="text-[11px] px-2 py-0.5 rounded bg-white/5 text-gray-400 border border-white/10">
+                      {st.badge}
+                    </span>
                   </div>
-
-                  {/* Editable Message Box */}
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <label className="font-bold text-gray-300 flex items-center gap-1.5">
-                        <MessageSquare size={14} className="text-purple-400" /> Mensagem Pronta para Envio:
-                      </label>
-                      <span className="text-[11px] text-gray-500">
-                        {customText.length} caracteres • {customText.split('\n').filter(Boolean).length} parágrafos
-                      </span>
-                    </div>
-
-                    <textarea
-                      value={customText}
-                      onChange={(e) => setCustomText(e.target.value)}
-                      rows={7}
-                      className="w-full bg-black/60 border border-white/10 rounded-xl p-4 font-mono text-sm text-gray-200 focus:border-purple-500 focus:outline-none leading-relaxed resize-y selection:bg-purple-600/40"
-                    />
+                  <p className="text-xs text-gray-400">{st.desc}</p>
+                  <div className="bg-black/50 border border-white/10 rounded-xl p-3.5 font-mono text-xs text-gray-200 whitespace-pre-wrap leading-relaxed">
+                    {st.script}
                   </div>
-
-                  {/* Audio Script Card (If applicable) */}
-                  {currentApproach.audioScript && (
-                    <div className="bg-gradient-to-r from-amber-500/10 to-orange-500/10 border border-amber-500/20 rounded-xl p-4 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                          <Mic size={14} className="text-amber-400" /> Roteiro para Gravar em Áudio (20 a 25 segundos)
-                        </span>
-                        <button
-                          onClick={() => handleCopy(currentApproach.audioScript, 'audio_script')}
-                          className="text-[11px] font-bold text-amber-400 hover:text-amber-300 flex items-center gap-1"
-                        >
-                          {copiedKey === 'audio_script' ? <Check size={12} /> : <Copy size={12} />}
-                          {copiedKey === 'audio_script' ? 'Copiado!' : 'Copiar Roteiro'}
-                        </button>
-                      </div>
-                      <p className="text-xs text-gray-300 italic leading-relaxed">
-                        "{currentApproach.audioScript}"
-                      </p>
-                      <p className="text-[10px] text-gray-400">
-                        💡 <strong>Dica de Ouro:</strong> Áudios curtos no WhatsApp têm até <strong>3x mais taxa de resposta</strong> que mensagens de texto porque parecem 100% espontâneos.
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Audit Quality Checklist */}
-                  <div className="bg-[#0e0e14] border border-white/5 rounded-xl p-4">
-                    <p className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2.5">
-                      Auditoria de Alta Conversão (Manual 2026):
-                    </p>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
-                      <div className="flex items-center gap-1.5 text-emerald-400">
-                        <CheckCircle size={13} />
-                        <span>Curta & Direta</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-emerald-400">
-                        <CheckCircle size={13} />
-                        <span>Termina com Pergunta</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-emerald-400">
-                        <CheckCircle size={13} />
-                        <span>Sem Preço Precoce</span>
-                      </div>
-                      <div className="flex items-center gap-1.5 text-emerald-400">
-                        <CheckCircle size={13} />
-                        <span>Contexto Específico</span>
-                      </div>
-                    </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleCopy(st.script, `funnel_${i}`)}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition-all"
+                    >
+                      {copiedKey === `funnel_${i}` ? <Check size={13} className="text-emerald-400" /> : <Copy size={13} />}
+                      {copiedKey === `funnel_${i}` ? 'Copiado!' : 'Copiar Resposta'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenWhatsApp(st.script)}
+                      disabled={!formattedPhone}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition-all disabled:opacity-40"
+                    >
+                      <Send size={13} /> Enviar no WhatsApp
+                    </button>
                   </div>
                 </div>
-              )}
-            </>
+              ))}
+            </div>
           )}
         </div>
 
         {/* Modal Footer Actions */}
-        <div className="p-5 border-t border-white/10 bg-black/40 flex flex-wrap items-center justify-between gap-3">
+        <div className="p-4 border-t border-white/10 bg-black/40 flex flex-wrap items-center justify-between gap-3">
           <button
             onClick={onClose}
             className="px-4 py-2 text-xs font-bold text-gray-400 hover:text-white hover:bg-white/5 rounded-xl transition-colors"
@@ -259,28 +471,30 @@ export default function LeadOutreachModal({ lead, onClose }) {
             Fechar
           </button>
 
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => handleCopy(customText, 'main_text')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                copiedKey === 'main_text'
-                  ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
-                  : 'bg-white/10 hover:bg-white/20 text-white'
-              }`}
-            >
-              {copiedKey === 'main_text' ? <Check size={14} /> : <Copy size={14} />}
-              {copiedKey === 'main_text' ? 'Mensagem Copiada!' : 'Copiar Texto'}
-            </button>
+          {activeTab === 'abertura' && (
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => handleCopy(customText, 'main_text')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  copiedKey === 'main_text'
+                    ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
+                    : 'bg-white/10 hover:bg-white/20 text-white'
+                }`}
+              >
+                {copiedKey === 'main_text' ? <Check size={14} /> : <Copy size={14} />}
+                {copiedKey === 'main_text' ? 'Mensagem Copiada!' : 'Copiar Texto'}
+              </button>
 
-            <button
-              onClick={() => handleOpenWhatsApp(customText)}
-              disabled={!formattedPhone}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.02]"
-            >
-              <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WA" className="w-3.5 h-3.5" />
-              Abrir WhatsApp com Mensagem
-            </button>
-          </div>
+              <button
+                onClick={() => handleOpenWhatsApp(customText)}
+                disabled={!formattedPhone}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.02]"
+              >
+                <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WA" className="w-3.5 h-3.5" />
+                Abrir WhatsApp com Mensagem
+              </button>
+            </div>
+          )}
         </div>
 
       </div>

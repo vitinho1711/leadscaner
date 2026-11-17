@@ -10,6 +10,7 @@ import LeadScannerInvites from './LeadScannerInvites';
 import SdrAiTraining from './SdrAiTraining';
 import SdrPlaybook from './SdrPlaybook';
 import SdrOutreachStudio from './SdrOutreachStudio';
+import LeadScannerQuickCrm from './LeadScannerQuickCrm';
 import SiteBuilderView from './SiteBuilder/SiteBuilderView';
 import LeadScannerGringaLeads from './LeadScannerGringaLeads';
 import LeadScannerInternational from './LeadScannerInternational';
@@ -104,6 +105,15 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'leads_qualificados' ? 'bg-gradient-to-r from-purple-600/20 to-blue-600/20 text-purple-400 border border-purple-500/20 shadow-[0_0_10px_rgba(124,58,237,0.1)]' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
           >
             <Activity size={18} /> Leads Qualificados
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('crm_rapido')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'crm_rapido' ? 'bg-gradient-to-r from-emerald-600/30 to-blue-600/30 text-emerald-300 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <Send size={18} className={activeTab === 'crm_rapido' ? 'text-emerald-400' : 'text-emerald-500'} />
+            <span className="flex-1 text-left">CRM Disparo Rápido</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 uppercase border border-emerald-500/30">1-Clique</span>
           </button>
 
           <button 
@@ -244,6 +254,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
         {activeTab === 'dashboard' && <LeadScannerDashboard setActiveTab={setActiveTab} planInfo={planInfo} />}
         {activeTab === 'nova_analise' && <LeadScannerAnalysis setActiveTab={setActiveTab} />}
         {activeTab === 'leads_qualificados' && <LeadScannerLeads setActiveTab={setActiveTab} userTier={userTier} />}
+        {activeTab === 'crm_rapido' && <LeadScannerQuickCrm />}
         {activeTab === 'estudio_abordagens' && <SdrOutreachStudio />}
         {activeTab === 'site_builder' && <SiteBuilderView />}
         {activeTab === 'prospeccao_internacional' && <LeadScannerInternational />}
@@ -651,10 +662,9 @@ function ActivityItem({ time, title, desc, type }) {
 }
 
 function SdrChat() {
+  const [chatOfferType, setChatOfferType] = useState('site');
   const [messages, setMessages] = useState([
-    { id: 1, sender: 'ia', text: 'Olá! Notei que vocês têm um tráfego interessante no Google, mas o site atual pode estar limitando as conversões. Como está a captação de clientes hoje?', time: '14:32' },
-    { id: 2, sender: 'lead', text: 'Oi, a gente usa mais o Instagram e indicações mesmo.', time: '14:45' },
-    { id: 3, sender: 'ia', text: 'Entendo perfeitamente. O Instagram é ótimo para visibilidade, mas ter um sistema próprio profissional ajuda a automatizar as vendas sem depender 100% da sua atenção no DM. Posso te enviar uma prévia de como ficaria um sistema focado em conversão para o seu nicho?', time: '14:46' },
+    { id: 1, sender: 'ia', text: 'Olá! Vi que a Empresa Demo tem ótimas avaliações em Estética aqui em São Paulo. Desenvolvemos uma demonstração prática para aumentar o recebimento de orçamentos de vocês direto pelo WhatsApp. Posso te mandar uma prévia rápida de 30 segundos?', time: '14:32' },
   ]);
   const [input, setInput] = useState('');
   const [isTyping, setIsTyping] = useState(false);
@@ -663,6 +673,18 @@ function SdrChat() {
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isTyping]);
+
+  const handleOfferSwitch = (newOffer) => {
+    setChatOfferType(newOffer);
+    const openingByOffer = {
+      site: 'Olá! Vi que a Empresa Demo tem ótimas avaliações em Estética aqui em São Paulo. Desenvolvemos uma demonstração de site moderno com botão direto pro WhatsApp de vocês. Posso te mandar uma prévia rápida de 30 segundos?',
+      sistema: 'Olá! Vi o trabalho da Empresa Demo em São Paulo. Desenvolvemos um sistema simples de agendamento online e controle de clientes no celular que elimina papelada e furos na agenda. Posso te mandar uma demonstração de 30 segundos?',
+      automacao: 'Olá! Vi a reputação da Empresa Demo no Google em São Paulo. Criamos um Atendente Inteligente com IA no WhatsApp que responde clientes em 3 segundos 24h por dia e agenda no automático. Posso te mostrar uma demonstração rápida?'
+    };
+    setMessages([
+      { id: Date.now(), sender: 'ia', text: openingByOffer[newOffer], time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) }
+    ]);
+  };
 
   const handleSend = async () => {
     if (!input.trim()) return;
@@ -675,6 +697,7 @@ function SdrChat() {
     setIsTyping(true);
 
     try {
+      const token = localStorage.getItem('sdr_jwt_token');
       // Prepare history for OpenAI
       const history = currentMessages.map(m => ({
         role: m.sender === 'ia' ? 'assistant' : 'user',
@@ -684,15 +707,18 @@ function SdrChat() {
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: {
-          'Content-Type': 'application/json'
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
         body: JSON.stringify({
           message: newMsg.text,
-          history: history.slice(0, -1), // Everything except the very last message we just sent, as it is sent in "message"
+          history: history.slice(0, -1),
           leadInfo: {
             nome: 'Empresa Demo',
+            contato: 'Carlos',
             nicho: 'Estética',
-            cidade: 'São Paulo'
+            cidade: 'São Paulo',
+            tipoOferta: chatOfferType
           }
         })
       });
@@ -745,12 +771,27 @@ function SdrChat() {
               <p className="text-xs text-emerald-400">Online e operando</p>
             </div>
           </div>
-          <div className="flex gap-2">
-            <span className="px-3 py-1 bg-orange-500/20 text-orange-400 border border-orange-500/30 rounded-full text-xs font-bold flex items-center gap-1">
-              <Zap size={12}/> Lead Quente
-            </span>
-            <span className="px-3 py-1 bg-white/10 text-gray-300 rounded-full text-xs font-bold flex items-center gap-1 border border-white/10">
-              Pontuação: 92/100
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: 'site', label: '🌐 Oferta: Site' },
+              { id: 'sistema', label: '💻 Oferta: Sistema' },
+              { id: 'automacao', label: '🤖 Oferta: Automação IA' }
+            ].map(o => (
+              <button
+                key={o.id}
+                type="button"
+                onClick={() => handleOfferSwitch(o.id)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold border transition-all ${
+                  chatOfferType === o.id
+                    ? 'bg-purple-600/30 text-purple-200 border-purple-500/50 shadow-sm'
+                    : 'bg-white/5 text-gray-400 border-white/10 hover:text-white'
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+            <span className="px-3 py-1 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-full text-xs font-bold flex items-center gap-1">
+              <Zap size={12}/> Meta: Reunião 15min
             </span>
           </div>
         </div>
@@ -1211,12 +1252,32 @@ function SdrCampaign() {
 
               <div className="grid-2">
                 <div>
-                  <label className="text-xs text-muted font-bold mb-2" style={{ display: 'block' }}>⚙️ Serviço Oferecido</label>
+                  <label className="text-xs text-muted font-bold mb-2" style={{ display: 'block' }}>⚙️ Produto / Oferta Comercial (Framework 4C)</label>
+                  <div className="flex flex-wrap gap-1.5 mb-2">
+                    {[
+                      { label: '🌐 Site Profissional', value: 'criação de site moderno com botão direto para o WhatsApp e presença no Google' },
+                      { label: '💻 Sistema / Agenda', value: 'sistema de gestão e agendamento online sob medida no celular' },
+                      { label: '🤖 Automação IA 24h', value: 'atendente inteligente com IA no WhatsApp que responde em 3 segundos 24h por dia' }
+                    ].map(opt => (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => setBatchService(opt.value)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                          batchService === opt.value
+                            ? 'bg-purple-600/30 border-purple-500 text-purple-200'
+                            : 'bg-black/40 border-white/10 text-gray-400 hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                   <input 
                     value={batchService} 
                     onChange={e => setBatchService(e.target.value)} 
                     placeholder="Ex: criação de sites modernos e estratégicos" 
-                    className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white" 
+                    className="bg-black/30 border border-white/10 rounded-lg px-3 py-2 text-sm text-white w-full" 
                   />
                 </div>
                 <div>

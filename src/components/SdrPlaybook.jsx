@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { 
   BookOpen, Check, Copy, MessageSquare, Shield, Target, Clock, 
   Calendar, CheckCircle2, ChevronDown, ChevronRight, Sparkles, 
-  TrendingUp, Users, AlertCircle, ArrowRight, Zap, Award, FileText
+  TrendingUp, Users, AlertCircle, ArrowRight, Zap, Award, FileText,
+  Globe, Layout, Bot
 } from 'lucide-react';
 
 export default function SdrPlaybook() {
   const [activeSection, setActiveSection] = useState('scripts');
-  const [selectedNiche, setSelectedNiche] = useState('geral');
+  const [selectedOfferFilter, setSelectedOfferFilter] = useState('todos'); // 'todos' | 'site' | 'sistema' | 'automacao'
+  const [selectedNiche, setSelectedNiche] = useState('barbearia_site');
   const [copiedId, setCopiedId] = useState(null);
   const [expandedObjection, setExpandedObjection] = useState(0);
 
@@ -18,24 +20,66 @@ export default function SdrPlaybook() {
   };
 
   const niches = [
+    // === OFERTA 1: SITE & PRESENÇA GOOGLE ===
     {
-      id: 'geral',
-      title: 'Abertura Geral Consultiva',
-      badge: 'Universal B2B',
-      desc: 'Abordagem consultiva para qualquer nicho de prestação de serviços ou comércio local.',
-      script: `Olá, [Nome do Contato]! Tudo bem?
+      id: 'barbearia_site',
+      offerType: 'site',
+      title: 'Barbearia & Salão — Site Mobile & Google',
+      badge: '🌐 Site • Barbearia',
+      badgeColor: 'emerald',
+      desc: 'Foco em captação no Google Maps, catálogo de fotos/cortes e botão de WhatsApp direto para agendar sem fricção.',
+      framework4C: {
+        contexto: 'Vi o perfil da [Nome da Barbearia] no Google em [Cidade] com ótimas avaliações.',
+        interesse: 'Clientes que pesquisam barbeiro no celular hoje não encontram um site rápido com fotos dos trabalhos e botão direto de agendamento.',
+        conexao: 'Um site rápido de 3 segundos no Google atrai clientes que acabaram de se mudar ou buscam cortar o cabelo no dia.',
+        cta: 'Posso te mandar uma prévia de 1 minuto que desenhei para a [Nome da Barbearia] ver no celular?'
+      },
+      script: `Olá, [Nome do Barbeiro / Responsável]! Tudo bem?
 
-Vi que vocês realizam um ótimo trabalho com [Segmento/Serviço] aqui em [Cidade] e identifiquei uma oportunidade prática para aumentar a captação de novos clientes prontos para comprar pelo Google.
+Vi que a [Nome da Barbearia] é muito bem avaliada no Google aqui em [Cidade] pelos clientes.
 
-Desenvolvemos uma demonstração estratégica personalizada para a [Nome da Empresa], pensada exatamente para converter quem pesquisa por vocês no celular.
+Analisei a presença digital de vocês no celular e notei que quem pesquisa por barbearia na região cai direto nos concorrentes que têm página rápida com botão direto de WhatsApp e fotos dos cortes.
 
-Posso te mandar uma prévia rápida de 1 minuto para você dar uma olhada sem compromisso?`
+Desenvolvi uma demonstração prática exclusiva para a [Nome da Barbearia], pensada para converter quem pesquisa no Google em novos clientes fiéis.
+
+Posso te encaminhar a demonstração de 1 minuto para você ver no seu celular sem custo?`
     },
     {
-      id: 'mecanica',
-      title: 'Oficina Mecânica & Auto Center',
-      badge: 'Alta Conversão',
+      id: 'comercio_site',
+      offerType: 'site',
+      title: 'Comércio Local & Lojas — Site & Vitrine Google',
+      badge: '🌐 Site • Comércio',
+      badgeColor: 'emerald',
+      desc: 'Foco em transformar pesquisas no Google da cidade em chamadas imediatas no WhatsApp da loja.',
+      framework4C: {
+        contexto: 'Acompanho o comércio da [Nome da Loja] aqui em [Cidade].',
+        interesse: 'Muitos clientes pesquisam produtos locais no Google e não encontram o catálogo nem canal direto de compra.',
+        conexao: 'Uma página moderna coloca a loja na frente dos concorrentes da região no exato momento da busca.',
+        cta: 'Posso te encaminhar uma demonstração sem compromisso?'
+      },
+      script: `Olá, equipe da [Nome da Empresa]! Tudo bem?
+
+Estava acompanhando as avaliações positivas de vocês no Google aqui em [Cidade].
+
+Notei que muitos moradores da região pesquisam pelos produtos e serviços de vocês no celular, mas acabam não encontrando uma vitrine digital rápida com botão direto pro WhatsApp da loja.
+
+Montamos uma demonstração prática de uma página moderna de alta conversão pensada para a [Nome da Empresa] captar essas vendas perdidas no Google.
+
+Posso te mandar a prévia rápida para você avaliar no celular?`
+    },
+    {
+      id: 'mecanica_site',
+      offerType: 'site',
+      title: 'Oficina Mecânica & Auto Center — Site de Conversão',
+      badge: '🌐 Site • Mecânica',
+      badgeColor: 'emerald',
       desc: 'Foco em orçamentos rápidos pelo WhatsApp, agendamento de revisão e credibilidade técnica.',
+      framework4C: {
+        contexto: 'Análise da presença da oficina no Google Maps com boas avaliações.',
+        interesse: 'Falta de botão rápido de socorro/orçamento instantâneo no celular.',
+        conexao: 'Motorista com problema no carro quer solução em menos de 1 minuto.',
+        cta: 'Posso te encaminhar a prévia para você ver como ficou?'
+      },
       script: `Olá, [Nome do Responsável]! Tudo bem?
 
 Estava analisando a presença da [Nome da Oficina] no Google aqui em [Cidade]. Vocês têm ótimas avaliações dos clientes, mas notei que quem precisa de mecânica rápida no celular não encontra um canal direto com botão de orçamento instantâneo.
@@ -45,69 +89,167 @@ Montamos uma demonstração prática de uma página moderna com botão direto pr
 Posso te encaminhar a prévia para você ver como ficou?`
     },
     {
-      id: 'pet',
-      title: 'Pet Shop & Clínica Veterinária',
-      badge: 'Emocional & Agilidade',
-      desc: 'Foco em confiança dos tutores, agendamento de banho e tosa, vacinas e consultas.',
-      script: `Olá, equipe da [Nome do Pet Shop / Clínica]! Tudo bem?
-
-Vi o trabalho de vocês com cuidados pets em [Cidade]. Os tutores hoje em dia buscam agilidade imediata para agendar banho, tosa ou consulta veterinária diretamente pelo celular.
-
-Criamos uma prévia de um site moderno com catálogo de serviços e botão de agendamento automático no WhatsApp pensado especialmente para a [Nome da Empresa].
-
-Posso te mandar o link para você dar uma olhada de 1 minuto?`
-    },
-    {
-      id: 'dedetizadora',
-      title: 'Dedetizadora & Controle de Pragas',
-      badge: 'Urgência & Laudo',
-      desc: 'Foco em chamada de emergência, garantia do serviço, laudos técnicos para condomínios e comércios.',
-      script: `Olá, [Nome do Contato]! Tudo bem?
-
-Acompanho o setor de controle de pragas em [Cidade]. Quando um cliente tem um problema urgente em casa ou condomínio, a primeira coisa que ele faz é pesquisar no Google pelo celular.
-
-Desenvolvemos uma estrutura de página de alta conversão para a [Nome da Empresa], destacando atendimento imediato, laudos técnicos e chamada rápida no WhatsApp.
-
-Posso te encaminhar a demonstração para você avaliar sem custo nenhum?`
-    },
-    {
-      id: 'gastronomia',
-      title: 'Hamburgueria, Açaí & Delivery',
-      badge: 'Zero Taxas de App',
-      desc: 'Foco em cardápio interativo, pedidos diretos no WhatsApp sem pagar 27% de comissão para marketplaces.',
+      id: 'gastronomia_site',
+      offerType: 'site',
+      title: 'Hamburgueria & Gastronomia — Cardápio sem Taxas',
+      badge: '🌐 Site • Gastronomia',
+      badgeColor: 'emerald',
+      desc: 'Foco em cardápio interativo e pedidos diretos no WhatsApp sem pagar 27% de comissão para marketplaces.',
+      framework4C: {
+        contexto: 'Elogios reais da comida e cardápio na cidade.',
+        interesse: 'Margem de lucro corroída por comissões de aplicativos.',
+        conexao: 'Clientes fiéis pedindo direto no WhatsApp aumentam o lucro da operação.',
+        cta: 'Posso te mandar o link da demonstração no celular?'
+      },
       script: `Olá, [Nome do Responsável]! Tudo bem?
 
-Vi o cardápio e os elogios da [Nome da Hamburgueria/Açaí] em [Cidade]! 
+Vi o cardápio e os elogios da [Nome da Hamburgueria/Restaurante] em [Cidade]! 
 
 Hoje muitos clientes preferem pedir direto pelo WhatsApp do que pagar taxas altas em aplicativos. Desenvolvemos uma demonstração interativa de cardápio digital com botão de pedido direto no WhatsApp para vocês aumentarem a margem de lucro por pedido.
 
 Posso te mandar o link da demonstração para você ver no seu celular?`
     },
+
+    // === OFERTA 2: SISTEMA DE GESTÃO & AGENDAMENTO ===
     {
-      id: 'imobiliaria',
-      title: 'Imobiliária & Corretores',
-      badge: 'Autoridade & Captação',
-      desc: 'Foco em captação de proprietários, catálogo de lançamentos e agendamento de visitas.',
-      script: `Olá, [Nome do Corretor / Gestor]! Tudo bem?
+      id: 'barbearia_sistema',
+      offerType: 'sistema',
+      title: 'Barbearia & Salão — Agendamento Online & Gestão',
+      badge: '💻 Sistema • Barbearia',
+      badgeColor: 'blue',
+      desc: 'Foco em link de auto-agendamento 24h, divisão de comissão de barbeiros e lembretes automáticos que zeram faltas.',
+      framework4C: {
+        contexto: 'Movimento forte da barbearia com múltiplos profissionais atendendo.',
+        interesse: 'Perda de tempo marcando horário no WhatsApp no meio de um corte e clientes que esquecem de comparecer.',
+        conexao: 'Link de agendamento online 24h + lembrete WhatsApp reduz 80% das faltas e libera a equipe para focar no corte.',
+        cta: 'Posso te mandar um vídeo de 1 minuto mostrando como funciona no celular?'
+      },
+      script: `Olá, [Nome do Barbeiro / Gestor]! Tudo bem?
 
-Estava observando a atuação da [Nome da Imobiliária] na região de [Cidade]. No mercado imobiliário, passar máxima credibilidade e permitir que o cliente agende visitas com 1 clique pelo celular faz toda a diferença na conversão.
+Vejo o movimento bacana da [Nome da Barbearia] aqui em [Cidade]! 
 
-Preparamos uma demonstração exclusiva com catálogo dinâmico de imóveis e captação direta de leads para a [Nome da Imobiliária].
+Sei que conciliar a tesoura na mão com o WhatsApp tocando para agendar horário é uma correria diária — além do prejuízo quando o cliente marca e simplesmente falta.
 
-Posso te enviar a prévia sem compromisso para você conferir?`
+Desenvolvemos um sistema sob medida onde o cliente escolhe o barbeiro, o serviço e o horário sozinho pelo celular com 2 cliques, e o sistema envia lembretes automáticos no WhatsApp que praticamente zeram as faltas.
+
+Posso te encaminhar uma demonstração rápida de 1 minuto para você ver na prática?`
     },
     {
-      id: 'clinica',
-      title: 'Clínica Médica & Odontológica',
-      badge: 'Autoridade & Agenda',
-      desc: 'Foco em credibilidade médica, especialidades claras e facilidade de agendamento de consulta.',
+      id: 'clinica_sistema',
+      offerType: 'sistema',
+      title: 'Clínica & Consultório — Prontuário & Confirmação',
+      badge: '💻 Sistema • Saúde',
+      badgeColor: 'blue',
+      desc: 'Foco em controle de agenda de médicos/dentistas, prontuário digital e confirmação automática de consultas.',
+      framework4C: {
+        contexto: 'Reconhecimento da qualidade dos atendimentos clínicos na região.',
+        interesse: 'Horários ociosos na agenda médica causados por faltas e cancelamentos em cima da hora.',
+        conexao: 'Confirmação inteligente de horários reduz tempo ocioso e organiza o prontuário em um único painel seguro.',
+        cta: 'Posso te apresentar uma prévia rápida sem compromisso?'
+      },
       script: `Olá, [Nome do Doutor(a) / Gestor]! Tudo bem?
 
-Acompanho o trabalho da [Nome da Clínica] em [Cidade]. Hoje em dia, pacientes que procuram tratamentos odontológicos e médicos valorizam muito encontrar uma apresentação impecável, com depoimentos e botão direto para falar com a recepção.
+Acompanho o padrão de excelência da [Nome da Clínica] aqui em [Cidade].
 
-Criamos uma demonstração personalizada de presença digital com foco em valorização dos procedimentos da [Nome da Clínica].
+Sabemos que o maior custo invisível de uma clínica são as faltas de pacientes e o tempo que a recepção gasta ligando e mandando mensagem um a um para confirmar consulta.
 
-Posso te encaminhar a demonstração de 1 minuto para sua equipe ver?`
+Criamos um sistema web integrado com confirmação automática de horários no WhatsApp e prontuário digital seguro, liberando a recepção para acolher quem está na clínica.
+
+Posso te enviar uma prévia rápida de como fica o painel para a [Nome da Clínica]?`
+    },
+    {
+      id: 'comercio_sistema',
+      offerType: 'sistema',
+      title: 'Comércio & Serviços — Gestão de O.S., Estoque & Caixa',
+      badge: '💻 Sistema • Comércio',
+      badgeColor: 'blue',
+      desc: 'Foco em controle de ordens de serviço, entrada/saída de mercadorias, fluxo de caixa e envio de orçamento em PDF.',
+      framework4C: {
+        contexto: 'Volume de vendas e serviços diários na empresa.',
+        interesse: 'Anotações em papel ou planilhas desorganizadas que causam furos de caixa ou perda de histórico.',
+        conexao: 'Controle de OS com status em tempo real e fechamento de caixa diário em 3 cliques.',
+        cta: 'Posso te mostrar uma demonstração de 1 minuto de como o sistema funciona?'
+      },
+      script: `Olá, [Nome do Responsável]! Tudo bem?
+
+Acompanho a trajetória da [Nome da Empresa] aqui em [Cidade].
+
+Conversando com vários empresários do setor, o maior gargalo costuma ser o controle manual: ordem de serviço em papel, dúvida sobre margem de lucro e orçamentos que demoram para ser gerados.
+
+Estruturamos um sistema web leve e direto ao ponto que gera orçamentos profissionais em PDF na hora, controla entradas/saídas e envia o status do serviço direto pro WhatsApp do cliente.
+
+Posso te mandar uma demonstração rápida para você ver na tela do celular?`
+    },
+
+    // === OFERTA 3: AUTOMAÇÃO WHATSAPP & IA 24H ===
+    {
+      id: 'barbearia_automacao',
+      offerType: 'automacao',
+      title: 'Barbearia & Salão — Atendente IA no WhatsApp 24h',
+      badge: '🤖 Atendente IA • Barbearia',
+      badgeColor: 'purple',
+      desc: 'Foco em atender clientes às 22h, domingos e feriados, passar preços de cortes e fechar agendamentos na hora.',
+      framework4C: {
+        contexto: 'Clientes costumam lembrar de cortar cabelo à noite ou no final de semana.',
+        interesse: 'Demora de 2 ou 3 horas para responder faz o cliente procurar outra barbearia aberta.',
+        conexao: 'IA responde em 3 segundos com linguagem natural de barbearia e conduz até a marcação do horário.',
+        cta: 'Posso te mostrar um teste real da IA respondendo como se fosse da sua barbearia?'
+      },
+      script: `Olá, [Nome do Responsável]! Tudo bem?
+
+Vi que a [Nome da Barbearia] tem uma clientela fiel aqui em [Cidade]!
+
+Você já reparou quantas pessoas mandam mensagem no WhatsApp da barbearia à noite, no domingo ou na segunda-feira querendo saber preço ou horário, e acabam sem resposta até o outro dia?
+
+Criamos uma automação com Inteligência Artificial que atende no seu WhatsApp em 3 segundos, responde dúvidas sobre cortes e serviços e já agenda o cliente na hora, 24 horas por dia.
+
+Posso te enviar uma demonstração para você testar conversando com o robô no WhatsApp agora?`
+    },
+    {
+      id: 'comercio_automacao',
+      offerType: 'automacao',
+      title: 'Comércio & Atendimento — Robô de Vendas & Triagem IA',
+      badge: '🤖 Atendente IA • Comércio',
+      badgeColor: 'purple',
+      desc: 'Foco em triagem instantânea de leads, catálogo automático e encaminhamento de clientes quentes para o vendedor.',
+      framework4C: {
+        contexto: 'Volume de mensagens no WhatsApp comercial da loja.',
+        interesse: 'Clientes que esperam mais de 10 minutos para serem atendidos esfriam e compram no concorrente.',
+        conexao: 'Triagem imediata por IA qualifica o pedido, entrega o preço e passa o cliente pronto para fechar.',
+        cta: 'Posso te mandar uma demonstração prática de como funciona?'
+      },
+      script: `Olá, equipe da [Nome da Empresa]! Tudo bem?
+
+Estava vendo a presença da [Nome da Empresa] em [Cidade].
+
+Hoje em dia, quando um cliente manda mensagem no WhatsApp querendo comprar, cada minuto de espera reduz a chance de fechar a venda. Quem responde primeiro quase sempre leva o pedido.
+
+Desenvolvemos uma IA de atendimento para WhatsApp que faz o primeiro contato em 3 segundos, apresenta catálogo, responde perguntas frequentes e já entrega o cliente pronto para a sua equipe só fechar a venda.
+
+Posso te mandar uma prévia para você testar na prática?`
+    },
+    {
+      id: 'servicos_automacao',
+      offerType: 'automacao',
+      title: 'Serviços de Urgência — Pré-Orçamento Imediato com IA',
+      badge: '🤖 Atendente IA • Urgência',
+      badgeColor: 'purple',
+      desc: 'Para guinchos, mecânicas, desentupidoras e chaveiros: IA coleta endereço, defeito e fotos para orçamento em segundos.',
+      framework4C: {
+        contexto: 'Clientes em situação de urgência não podem esperar resposta demorada.',
+        interesse: 'Quem demora a responder no WhatsApp perde o serviço nos primeiros 2 minutos.',
+        conexao: 'IA coleta dados essenciais (bairro, problema, foto) na hora e notifica o técnico.',
+        cta: 'Posso te mandar o link para testar essa IA em ação?'
+      },
+      script: `Olá, [Nome do Contato]! Tudo bem?
+
+Acompanho os serviços da [Nome da Empresa] em [Cidade].
+
+No segmento de vocês, quando o cliente precisa de atendimento, a urgência é máxima. Se ele mandar mensagem e demorar para receber retorno, ele chama o próximo da lista do Google imediatamente.
+
+Implementamos um atendente com IA que responde em menos de 5 segundos no WhatsApp, solicita a localização e o tipo de serviço e já deixa tudo organizado para o seu técnico fechar na hora.
+
+Posso te encaminhar uma demonstração de 1 minuto para você ver como funciona?`
     }
   ];
 
@@ -338,30 +480,67 @@ Desejo muito sucesso e boas vendas!`
             </div>
           </div>
 
+          {/* Selector de Oferta Comercial */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-gray-400 font-bold uppercase tracking-wider mr-2">O que você vai vender:</span>
+            {[
+              { id: 'todos', label: 'Todos os Scripts', icon: BookOpen, count: niches.length },
+              { id: 'site', label: 'Sites & Presença Google', icon: Globe, count: niches.filter(n => n.offerType === 'site').length, color: 'text-emerald-400' },
+              { id: 'sistema', label: 'Sistemas & Agendamento', icon: Layout, count: niches.filter(n => n.offerType === 'sistema').length, color: 'text-blue-400' },
+              { id: 'automacao', label: 'Automação WhatsApp & IA 24h', icon: Bot, count: niches.filter(n => n.offerType === 'automacao').length, color: 'text-purple-400' }
+            ].map(off => {
+              const Icon = off.icon;
+              const isSelected = selectedOfferFilter === off.id;
+              return (
+                <button
+                  key={off.id}
+                  onClick={() => {
+                    setSelectedOfferFilter(off.id);
+                    const firstMatch = niches.find(n => off.id === 'todos' || n.offerType === off.id);
+                    if (firstMatch) setSelectedNiche(firstMatch.id);
+                  }}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                    isSelected
+                      ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30 border border-purple-400/40'
+                      : 'bg-white/5 text-gray-300 hover:text-white hover:bg-white/10 border border-white/5'
+                  }`}
+                >
+                  <Icon size={14} className={isSelected ? 'text-white' : off.color || 'text-gray-400'} />
+                  {off.label}
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-black/40 text-gray-300 ml-1">
+                    {off.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Nichos Selector */}
             <div className="lg:col-span-1 space-y-2">
-              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider px-1">Selecione o Nicho:</p>
-              {niches.map(niche => {
-                const isSelected = selectedNiche === niche.id;
-                return (
-                  <button
-                    key={niche.id}
-                    onClick={() => setSelectedNiche(niche.id)}
-                    className={`w-full text-left p-3.5 rounded-xl transition-all duration-200 border flex items-center justify-between ${
-                      isSelected
-                        ? 'bg-gradient-to-r from-purple-600/30 to-blue-600/20 border-purple-500/40 text-white font-bold shadow-lg shadow-purple-900/20'
-                        : 'bg-[#121218] border-white/5 text-gray-400 hover:text-white hover:bg-white/5'
-                    }`}
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-white">{niche.title}</p>
-                      <span className="text-[10px] text-gray-400 block mt-0.5">{niche.badge}</span>
-                    </div>
-                    <ChevronRight size={16} className={isSelected ? 'text-purple-400' : 'text-gray-600'} />
-                  </button>
-                );
-              })}
+              <p className="text-xs font-bold text-gray-400 uppercase tracking-wider px-1">Selecione o Roteiro:</p>
+              {niches
+                .filter(n => selectedOfferFilter === 'todos' || n.offerType === selectedOfferFilter)
+                .map(niche => {
+                  const isSelected = selectedNiche === niche.id;
+                  return (
+                    <button
+                      key={niche.id}
+                      onClick={() => setSelectedNiche(niche.id)}
+                      className={`w-full text-left p-3.5 rounded-xl transition-all duration-200 border flex items-center justify-between ${
+                        isSelected
+                          ? 'bg-gradient-to-r from-purple-600/30 to-blue-600/20 border-purple-500/40 text-white font-bold shadow-lg shadow-purple-900/20'
+                          : 'bg-[#121218] border-white/5 text-gray-400 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-white">{niche.title}</p>
+                        <span className="text-[10px] text-gray-400 block mt-0.5">{niche.badge}</span>
+                      </div>
+                      <ChevronRight size={16} className={isSelected ? 'text-purple-400' : 'text-gray-600'} />
+                    </button>
+                  );
+                })}
             </div>
 
             {/* Script Viewer */}
@@ -369,7 +548,7 @@ Desejo muito sucesso e boas vendas!`
               {(() => {
                 const cur = niches.find(n => n.id === selectedNiche) || niches[0];
                 return (
-                  <div className="bg-[#121218] border border-white/10 rounded-2xl p-6 relative flex flex-col justify-between h-full shadow-xl">
+                  <div className="bg-[#121218] border border-white/10 rounded-2xl p-6 relative flex flex-col justify-between h-full shadow-xl space-y-5">
                     <div>
                       <div className="flex items-center justify-between mb-4">
                         <div>
@@ -392,15 +571,28 @@ Desejo muito sucesso e boas vendas!`
                         </button>
                       </div>
 
+                      {/* Framework 4C Breakdown Visual */}
+                      {cur.framework4C && (
+                        <div className="bg-white/[0.03] border border-white/5 rounded-xl p-3 mb-4 space-y-1.5 text-xs">
+                          <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-1">
+                            Análise do Framework 4C neste Script:
+                          </p>
+                          <p><strong className="text-purple-400">1. Contexto:</strong> {cur.framework4C.contexto}</p>
+                          <p><strong className="text-blue-400">2. Interesse:</strong> {cur.framework4C.interesse}</p>
+                          <p><strong className="text-emerald-400">3. Conexão:</strong> {cur.framework4C.conexao}</p>
+                          <p><strong className="text-amber-400">4. CTA:</strong> {cur.framework4C.cta}</p>
+                        </div>
+                      )}
+
                       {/* Script Box */}
-                      <div className="bg-black/50 border border-white/10 rounded-xl p-5 font-mono text-sm leading-relaxed text-gray-200 whitespace-pre-wrap select-all relative mt-4">
+                      <div className="bg-black/50 border border-white/10 rounded-xl p-5 font-mono text-sm leading-relaxed text-gray-200 whitespace-pre-wrap select-all relative">
                         {cur.script}
                       </div>
                     </div>
 
-                    <div className="mt-6 pt-4 border-t border-white/5 flex flex-wrap items-center justify-between text-xs text-gray-400 gap-2">
-                      <span>💡 <strong>Dica do Manual:</strong> Substitua as variáveis [Entre Colchetes] pelos dados reais que o Lead Scanner coletou do Maps.</span>
-                      <span className="text-purple-400 font-semibold">Taxa esperada de resposta: 28% a 42%</span>
+                    <div className="pt-4 border-t border-white/5 flex flex-wrap items-center justify-between text-xs text-gray-400 gap-2">
+                      <span>💡 <strong>Dica:</strong> Substitua as tags [Entre Colchetes] pelos dados do lead e clique em Copiar.</span>
+                      <span className="text-purple-400 font-semibold">4C Garantido • Alta Conversão WhatsApp</span>
                     </div>
                   </div>
                 );

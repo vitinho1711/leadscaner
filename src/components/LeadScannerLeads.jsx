@@ -77,6 +77,23 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
     }
   };
 
+  const handleOfferChange = async (leadId, newOffer) => {
+    setLeads(leads.map(l => l.id === leadId ? { ...l, tipoOferta: newOffer } : l));
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      await fetch(`/api/leads/${leadId}/offer`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ tipoOferta: newOffer })
+      });
+    } catch (e) {
+      console.error(e);
+    }
+  };
+
   const handleDeleteAll = async () => {
     if (leads.length === 0) return;
     if (!window.confirm(`Tem certeza que deseja excluir TODOS os ${leads.length} leads da base?`)) return;
@@ -444,18 +461,30 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
                           </div>
                         </td>
                         <td className="py-4 px-4">
-                          <select 
-                            value={lead.status || 'NOVO'}
-                            onChange={(e) => { e.stopPropagation(); handleStatusChange(lead.id, e.target.value); }}
-                            className={`text-xs font-semibold px-2.5 py-1 rounded-lg border outline-none cursor-pointer bg-${statusColor}-500/10 text-${statusColor}-400 border-${statusColor}-500/20`}
-                          >
-                            <option value="NOVO" className="bg-[#1a1a24] text-gray-300">Novo</option>
-                            <option value="CHAMADO" className="bg-[#1a1a24] text-orange-400">Chamado</option>
-                            <option value="RESPONDIDO" className="bg-[#1a1a24] text-yellow-400">Respondido</option>
-                            <option value="NEGOCIANDO" className="bg-[#1a1a24] text-purple-400">Negociando</option>
-                            <option value="FECHADO" className="bg-[#1a1a24] text-emerald-400">Fechado</option>
-                            <option value="PERDIDO" className="bg-[#1a1a24] text-red-400">Perdido</option>
-                          </select>
+                          <div className="flex flex-col gap-1.5" onClick={(e) => e.stopPropagation()}>
+                            <select 
+                              value={lead.status || 'NOVO'}
+                              onChange={(e) => handleStatusChange(lead.id, e.target.value)}
+                              className={`text-xs font-semibold px-2.5 py-1 rounded-lg border outline-none cursor-pointer bg-${statusColor}-500/10 text-${statusColor}-400 border-${statusColor}-500/20`}
+                            >
+                              <option value="NOVO" className="bg-[#1a1a24] text-gray-300">Novo</option>
+                              <option value="CHAMADO" className="bg-[#1a1a24] text-orange-400">Chamado</option>
+                              <option value="RESPONDIDO" className="bg-[#1a1a24] text-yellow-400">Respondido</option>
+                              <option value="NEGOCIANDO" className="bg-[#1a1a24] text-purple-400">Negociando</option>
+                              <option value="FECHADO" className="bg-[#1a1a24] text-emerald-400">Fechado</option>
+                              <option value="PERDIDO" className="bg-[#1a1a24] text-red-400">Perdido</option>
+                            </select>
+                            <select
+                              value={(lead.tipoOferta || 'site').toLowerCase()}
+                              onChange={(e) => handleOfferChange(lead.id, e.target.value)}
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-md border border-white/10 bg-white/5 text-gray-300 outline-none cursor-pointer hover:border-purple-500/40"
+                              title="Produto/Oferta para este Lead"
+                            >
+                              <option value="site" className="bg-[#1a1a24] text-purple-300">🌐 Oferta: Site</option>
+                              <option value="sistema" className="bg-[#1a1a24] text-blue-300">💻 Oferta: Sistema</option>
+                              <option value="automacao" className="bg-[#1a1a24] text-emerald-300">🤖 Oferta: Automação IA</option>
+                            </select>
+                          </div>
                         </td>
                         <td className="py-4 px-4">
                           <div className="flex items-center gap-2">
@@ -654,10 +683,25 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
         />
       )}
 
+      {promptLead && (
+        <BusinessPromptModal
+          lead={promptLead}
+          onClose={() => setPromptLead(null)}
+          onOpenSiteBuilder={(updatedLead) => {
+            setPromptLead(null);
+            setBuilderLead(updatedLead || promptLead);
+          }}
+        />
+      )}
+
       {outreachLead && (
         <LeadOutreachModal
           lead={outreachLead}
           onClose={() => setOutreachLead(null)}
+          onLeadUpdated={(updated) => {
+            setLeads(prev => prev.map(l => l.id === updated.id ? updated : l));
+            setOutreachLead(updated);
+          }}
         />
       )}
 
