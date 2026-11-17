@@ -117,14 +117,6 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
           </button>
 
           <button 
-            onClick={() => setActiveTab('estudio_abordagens')}
-            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'estudio_abordagens' ? 'bg-gradient-to-r from-emerald-600/30 to-teal-600/30 text-emerald-300 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
-          >
-            <Sparkles size={18} className={activeTab === 'estudio_abordagens' ? 'text-emerald-400' : 'text-emerald-500'} />
-            <span className="flex-1 text-left">Criador de Abordagens</span>
-            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 uppercase border border-emerald-500/30">IA 4C</span>
-          </button>
-          <button 
             onClick={() => setActiveTab('prospeccao_internacional')}
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'prospeccao_internacional' ? 'bg-gradient-to-r from-blue-600/30 to-emerald-600/30 text-blue-300 border border-blue-500/40 shadow-[0_0_15px_rgba(59,130,246,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
           >
@@ -977,6 +969,7 @@ function SdrCampaign({ setActiveTab }) {
   const [aiTone, setAiTone] = useState('consultivo');
 
   // Integração com o Criador de Abordagens 4C
+  const [campaignSubTab, setCampaignSubTab] = useState('campanhas'); // 'campanhas' | 'criador_4c'
   const [showOutreachPackModal, setShowOutreachPackModal] = useState(false);
   const [isImportingPack, setIsImportingPack] = useState(false);
   const [importPackSuccess, setImportPackSuccess] = useState('');
@@ -1175,11 +1168,54 @@ function SdrCampaign({ setActiveTab }) {
 
   return (
     <div className="animate-fade-in space-y-6">
-      <header className="mb-4">
-        <h1 className="text-3xl font-bold text-white mb-2 flex items-center gap-3"><Megaphone className="text-emerald-400" /> Campanhas Anti-Ban</h1>
-        <p className="text-gray-400">Envie mensagens humanizadas com rotação automática de templates para evitar bloqueios do WhatsApp.</p>
-      </header>
+      {/* Header com Navegação de Sub-Abas em Campanhas Automáticas */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-white/10 pb-4 mb-4">
+        <div>
+          <h1 className="text-3xl font-bold text-white mb-1 flex items-center gap-3">
+            <Megaphone className="text-emerald-400" /> Campanhas Automáticas
+          </h1>
+          <p className="text-gray-400 text-sm">
+            {campaignSubTab === 'campanhas' 
+              ? 'Envie mensagens humanizadas com rotação automática de templates para evitar bloqueios do WhatsApp.'
+              : 'Gere abordagens consultivas com o Framework 4C e envie direto para os modelos da sua campanha.'}
+          </p>
+        </div>
 
+        {/* Alternador de Sub-Aba: Campanhas vs Criador de Abordagens */}
+        <div className="flex items-center gap-2 bg-black/40 p-1.5 rounded-2xl border border-white/10">
+          <button
+            type="button"
+            onClick={() => setCampaignSubTab('campanhas')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              campaignSubTab === 'campanhas'
+                ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
+                : 'text-gray-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Megaphone size={14} /> Disparos & Templates
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCampaignSubTab('criador_4c')}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+              campaignSubTab === 'criador_4c'
+                ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg shadow-purple-600/30'
+                : 'text-gray-400 hover:text-white hover:bg-white/5'
+            }`}
+          >
+            <Sparkles size={14} className="text-amber-300" /> Criador de Abordagens 4C
+            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-200 border border-purple-500/30 uppercase font-extrabold">
+              Ofertas
+            </span>
+          </button>
+        </div>
+      </div>
+
+      {campaignSubTab === 'criador_4c' ? (
+        <SdrOutreachStudio setActiveTab={setActiveTab} />
+      ) : (
+        <>
       {/* Campaign Progress */}
       {(campaign.isRunning || (campaign.actionLog && campaign.actionLog.length > 0)) && (
         <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-6 relative overflow-hidden">
@@ -1233,15 +1269,13 @@ function SdrCampaign({ setActiveTab }) {
               >
                 <Sparkles size={14} className="text-amber-300" /> Pacotes 4C (Ofertas)
               </button>
-              {setActiveTab && (
-                <button 
-                  onClick={() => setActiveTab('estudio_abordagens')} 
-                  className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-all"
-                  title="Abrir o Criador de Abordagens para personalizar leads específicos"
-                >
-                  <Target size={14} className="text-purple-400" /> Criador de Abordagens
-                </button>
-              )}
+              <button 
+                onClick={() => setCampaignSubTab('criador_4c')} 
+                className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-all"
+                title="Abrir o Criador de Abordagens para personalizar leads específicos"
+              >
+                <Target size={14} className="text-purple-400" /> Criador de Abordagens
+              </button>
               {templates.length > 0 && (
                 <button 
                   onClick={() => {
@@ -1753,6 +1787,8 @@ function SdrCampaign({ setActiveTab }) {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 }
