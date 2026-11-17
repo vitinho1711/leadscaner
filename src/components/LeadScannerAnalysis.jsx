@@ -69,6 +69,7 @@ export default function LeadScannerAnalysis({ setActiveTab }) {
         const addedIds = found.map(l => l.id).filter(Boolean);
         if (addedIds.length > 0) {
           sessionStorage.setItem('preSelectedLeads', JSON.stringify(addedIds));
+          localStorage.setItem('preSelectedLeads', JSON.stringify(addedIds));
         }
 
         alert(`✅ Busca concluída! Encontrados ${found.length} leads.`);
@@ -159,8 +160,9 @@ export default function LeadScannerAnalysis({ setActiveTab }) {
 
       setSearchResults(result.data || newLeads);
       
-      const addedIds = (result.data || []).map(l => l.id);
+      const addedIds = (result.data || []).map(l => l.id).filter(Boolean);
       sessionStorage.setItem('preSelectedLeads', JSON.stringify(addedIds));
+      localStorage.setItem('preSelectedLeads', JSON.stringify(addedIds));
       
       alert(`✅ ${newLeads.length} leads importados com sucesso!`);
       if (setActiveTab) setActiveTab('campanhas');
@@ -483,6 +485,7 @@ export default function LeadScannerAnalysis({ setActiveTab }) {
                    : searchResults.map(l => l.id).filter(Boolean);
                  if (idsToSave.length > 0) {
                    sessionStorage.setItem('preSelectedLeads', JSON.stringify(idsToSave));
+                   localStorage.setItem('preSelectedLeads', JSON.stringify(idsToSave));
                  }
                  if (setActiveTab) setActiveTab('campanhas');
               }}

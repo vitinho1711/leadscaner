@@ -972,19 +972,42 @@ function SdrCampaign({ setActiveTab }) {
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'selected' | 'ready' | 'pending'
 
   useEffect(() => {
-    fetch('/api/leads?t=' + Date.now()).then(r => r.json()).then(j => { 
-      if (j.data) {
-        setLeads(j.data); 
-        const pre = sessionStorage.getItem('preSelectedLeads');
-        if (pre) {
-          try {
-            const preIds = new Set(JSON.parse(pre));
-            const validPreIds = j.data.filter(l => preIds.has(l.id) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5).map(l => l.id);
-            setSelectedLeads(new Set(validPreIds));
-          } catch(e) {}
+    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+    fetch('/api/leads?t=' + Date.now(), {
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+    })
+      .then(r => r.json())
+      .then(j => { 
+        if (j.data && Array.isArray(j.data)) {
+          setLeads(j.data); 
+          const pre = sessionStorage.getItem('preSelectedLeads') || localStorage.getItem('preSelectedLeads');
+          let selected = new Set();
+          if (pre) {
+            try {
+              const parsed = JSON.parse(pre);
+              const preIds = new Set((Array.isArray(parsed) ? parsed : []).map(String));
+              const validPreIds = j.data
+                .filter(l => preIds.has(String(l.id)) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5)
+                .map(l => l.id);
+              if (validPreIds.length > 0) {
+                selected = new Set(validPreIds);
+              }
+            } catch(e) {}
+          }
+          
+          // Se não havia pré-seleção ou os IDs não bateram, pré-seleciona os leads com WhatsApp válido por padrão
+          if (selected.size === 0) {
+            const allValid = j.data
+              .filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5)
+              .map(l => l.id);
+            selected = new Set(allValid);
+          }
+          setSelectedLeads(selected);
         }
-      }
-    }).catch(() => {});
+      })
+      .catch(err => {
+        console.error('Erro ao carregar leads para campanha:', err);
+      });
   }, []);
 
   useEffect(() => {

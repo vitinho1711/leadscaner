@@ -31,7 +31,10 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
   const fetchLeads = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/leads?t=' + Date.now());
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      const res = await fetch('/api/leads?t=' + Date.now(), {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
       const json = await res.json();
       setLeads((json.data || []).filter(l => !l.isInternational));
     } catch (e) {
@@ -207,7 +210,9 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
 
   const handleSendToCampaign = () => {
     if (selectedIds.size === 0) return;
-    sessionStorage.setItem('preSelectedLeads', JSON.stringify(Array.from(selectedIds)));
+    const ids = Array.from(selectedIds);
+    sessionStorage.setItem('preSelectedLeads', JSON.stringify(ids));
+    localStorage.setItem('preSelectedLeads', JSON.stringify(ids));
     if (setActiveTab) setActiveTab('campanhas');
   };
 

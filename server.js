@@ -39,7 +39,21 @@ if (!fs.existsSync(PROPOSALS_DIR)) fs.mkdirSync(PROPOSALS_DIR, { recursive: true
 
 const LEADS_FILE = path.join(DATA_DIR, 'leads.json');
 let dbLeads = [];
-try { if (fs.existsSync(LEADS_FILE)) dbLeads = JSON.parse(fs.readFileSync(LEADS_FILE, 'utf-8')); } catch (e) { }
+try { 
+  if (fs.existsSync(LEADS_FILE)) {
+    dbLeads = JSON.parse(fs.readFileSync(LEADS_FILE, 'utf-8')); 
+    let modified = false;
+    dbLeads.forEach(l => {
+      if (!l.userId) {
+        l.userId = '1';
+        modified = true;
+      }
+    });
+    if (modified) {
+      fs.writeFileSync(LEADS_FILE, JSON.stringify(dbLeads, null, 2), 'utf-8');
+    }
+  }
+} catch (e) { }
 function saveLeads() { try { fs.writeFileSync(LEADS_FILE, JSON.stringify(dbLeads, null, 2), 'utf-8'); } catch (e) { } }
 
 const TEMPLATES_FILE = path.join(DATA_DIR, 'campaign_templates.json');
@@ -2585,7 +2599,11 @@ app.get('/api/leads/stats', checkTrialActive, (req, res) => {
 });
 
 app.get('/api/leads', checkTrialActive, (req, res) => {
-  const userLeads = dbLeads.filter(l => l.userId === req.user.id);
+  const isAdmin = req.user && req.user.role === 'admin';
+  const userLeads = dbLeads.filter(l => {
+    if (isAdmin) return true;
+    return l.userId === req.user.id || !l.userId;
+  });
   if (req.query.full === 'true') {
     return res.json({ data: userLeads });
   }
@@ -3720,10 +3738,10 @@ app.get('/api/scrape', checkTrialActive, async (req, res) => {
   const userLeads = dbLeads.filter(l => l.userId === userId);
 
   finalLeads.forEach(l => {
+    if (!l.id) l.id = Math.random().toString(36).substr(2, 9);
     const isDuplicate = userLeads.find(d => (d.nome && d.nome.toLowerCase() === l.nome.toLowerCase()) || (d.whatsapp === l.whatsapp && l.whatsapp !== 'não informado'));
     if (!isDuplicate) {
       const newLead = { 
-        id: l.id || Math.random().toString(36).substr(2,9), 
         ...l, 
         cidade: location, 
         status: 'FRIO', 
@@ -3733,6 +3751,8 @@ app.get('/api/scrape', checkTrialActive, async (req, res) => {
       };
       dbLeads.push(newLead);
       added.push(newLead);
+    } else {
+      l.id = isDuplicate.id;
     }
   });
 
