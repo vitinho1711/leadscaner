@@ -255,7 +255,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
         {activeTab === 'nova_analise' && <LeadScannerAnalysis setActiveTab={setActiveTab} />}
         {activeTab === 'leads_qualificados' && <LeadScannerLeads setActiveTab={setActiveTab} userTier={userTier} />}
         {activeTab === 'crm_rapido' && <LeadScannerQuickCrm />}
-        {activeTab === 'estudio_abordagens' && <SdrOutreachStudio />}
+        {activeTab === 'estudio_abordagens' && <SdrOutreachStudio setActiveTab={setActiveTab} />}
         {activeTab === 'site_builder' && <SiteBuilderView />}
         {activeTab === 'prospeccao_internacional' && <LeadScannerInternational />}
         {activeTab === 'gringa_crm' && <LeadScannerGringaLeads setActiveTab={setActiveTab} userTier={userTier} />}
@@ -266,7 +266,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
 
         {activeTab === 'chat' && <SdrChat />}
         {activeTab === 'captura' && <SdrCapture />}
-        {activeTab === 'campanhas' && <SdrCampaign />}
+        {activeTab === 'campanhas' && <SdrCampaign setActiveTab={setActiveTab} />}
         {activeTab === 'prompts_site' && <SdrAiTraining />}
         {activeTab === 'playbook_sdr' && <SdrPlaybook />}
         
@@ -954,7 +954,7 @@ function SdrCapture() {
   );
 }
 
-function SdrCampaign() {
+function SdrCampaign({ setActiveTab }) {
   const [templates, setTemplates] = useState([
     { id: 1, name: '🎯 Curiosidade', text: '{saudacao}, tudo bem? {emoji_oi}\n\n{vi} a {empresa} {tempo} e fiquei curioso...\n\nVocês já pensaram em ter um sistema próprio pra receber clientes direto pelo Google sem depender de plataforma?\n\nTenho algo bem interessante pra te mostrar. Posso enviar?' },
     { id: 2, name: '⭐ Elogio + Dor', text: '{saudacao}! {emoji_oi}\n\nParabéns pelo trabalho da {empresa}, vi que vocês têm ótimas avaliações!\n\nMas percebi que vocês ainda não têm um site/sistema próprio. Sabia que mais de 70% das pessoas desistem quando não encontram um site profissional?\n\nConsigo te mostrar uma prévia de como ficaria, sem compromisso. Posso enviar?' },
@@ -975,6 +975,43 @@ function SdrCampaign() {
   const [newText, setNewText] = useState('');
   const [isGenerating, setIsGenerating] = useState(false);
   const [aiTone, setAiTone] = useState('consultivo');
+
+  // Integração com o Criador de Abordagens 4C
+  const [showOutreachPackModal, setShowOutreachPackModal] = useState(false);
+  const [isImportingPack, setIsImportingPack] = useState(false);
+  const [importPackSuccess, setImportPackSuccess] = useState('');
+  const [replaceExistingTemplates, setReplaceExistingTemplates] = useState(false);
+
+  const handleImport4cPack = async (offerType) => {
+    setIsImportingPack(true);
+    setImportPackSuccess('');
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      const res = await fetch('/api/whatsapp/templates/import-4c-pack', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          offerType,
+          replaceAll: replaceExistingTemplates
+        })
+      });
+      const data = await res.json();
+      if (data.success && data.data) {
+        setTemplates(data.data);
+        setImportPackSuccess(`✅ ${data.message || 'Pacote 4C importado com sucesso!'}`);
+        setTimeout(() => setImportPackSuccess(''), 6000);
+      } else {
+        alert('Erro ao importar pacote: ' + (data.error || 'Tente novamente'));
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Erro de conexão ao importar pacote.');
+    }
+    setIsImportingPack(false);
+  };
 
   const [showAiGenerator, setShowAiGenerator] = useState(false);
   const [aiModelMessage, setAiModelMessage] = useState('');
@@ -1184,11 +1221,27 @@ function SdrCampaign() {
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Templates */}
         <div className="xl:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
               <Shuffle size={18} className="text-blue-400" /> Modelos de Mensagem <span className="text-xs text-gray-500 font-normal">({templates.length} variações)</span>
             </h3>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <button 
+                onClick={() => { setShowOutreachPackModal(!showOutreachPackModal); setShowBatchForm(false); setShowNewForm(false); setShowAiGenerator(false); }} 
+                className="px-3 py-1.5 bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white rounded-lg text-sm font-bold shadow-lg shadow-purple-600/25 flex items-center gap-1.5 transition-all"
+                title="Importar pacotes de abordagens 4C (Site, Sistema ou Automação)"
+              >
+                <Sparkles size={14} className="text-amber-300" /> Pacotes 4C (Ofertas)
+              </button>
+              {setActiveTab && (
+                <button 
+                  onClick={() => setActiveTab('estudio_abordagens')} 
+                  className="px-3 py-1.5 bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white border border-white/10 rounded-lg text-sm font-bold flex items-center gap-1.5 transition-all"
+                  title="Abrir o Criador de Abordagens para personalizar leads específicos"
+                >
+                  <Target size={14} className="text-purple-400" /> Criador de Abordagens
+                </button>
+              )}
               {templates.length > 0 && (
                 <button 
                   onClick={() => {
@@ -1202,25 +1255,154 @@ function SdrCampaign() {
                 </button>
               )}
               <button 
-                onClick={() => { setShowBatchForm(!showBatchForm); setShowNewForm(false); setShowAiGenerator(false); }} 
+                onClick={() => { setShowBatchForm(!showBatchForm); setShowNewForm(false); setShowAiGenerator(false); setShowOutreachPackModal(false); }} 
                 className="px-3 py-1.5 bg-purple-500/20 text-purple-400 border border-purple-500/30 rounded-lg text-sm font-bold hover:bg-purple-500 hover:text-white transition-colors flex items-center gap-1.5 shadow-[0_0_10px_rgba(168,85,247,0.1)]"
               >
                 <Bot size={14} /> Gerar em Massa (IA)
               </button>
               <button 
-                onClick={() => { setShowAiGenerator(!showAiGenerator); setShowBatchForm(false); setShowNewForm(false); }} 
+                onClick={() => { setShowAiGenerator(!showAiGenerator); setShowBatchForm(false); setShowNewForm(false); setShowOutreachPackModal(false); }} 
                 className="px-3 py-1.5 bg-indigo-500/20 text-indigo-400 border border-indigo-500/30 rounded-lg text-sm font-bold hover:bg-indigo-500 hover:text-white transition-colors flex items-center gap-1.5 shadow-[0_0_10px_rgba(99,102,241,0.1)]"
               >
                 <Bot size={14} /> Variações (IA)
               </button>
               <button 
-                onClick={() => { setShowNewForm(!showNewForm); setShowBatchForm(false); setShowAiGenerator(false); }} 
+                onClick={() => { setShowNewForm(!showNewForm); setShowBatchForm(false); setShowAiGenerator(false); setShowOutreachPackModal(false); }} 
                 className="px-3 py-1.5 bg-blue-500/20 text-blue-400 border border-blue-500/30 rounded-lg text-sm font-bold hover:bg-blue-500 hover:text-white transition-colors flex items-center gap-1"
               >
                 <Plus size={14} /> Novo
               </button>
             </div>
           </div>
+
+          {/* Notificação de Sucesso ao Importar Pacote 4C */}
+          {importPackSuccess && (
+            <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-xs text-emerald-400 font-bold flex items-center gap-2 animate-fade-in">
+              <CheckCircle size={16} />
+              {importPackSuccess}
+            </div>
+          )}
+
+          {/* Painel Integrado: Pacotes 4C do Criador de Abordagens */}
+          {showOutreachPackModal && (
+            <div className="bg-gradient-to-br from-[#12121c] to-[#0a0a10] border border-purple-500/30 rounded-2xl p-5 shadow-2xl space-y-4 animate-fade-in">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2">
+                  <Sparkles size={20} className="text-amber-400" />
+                  <div>
+                    <h4 className="font-bold text-base text-white">Importar Pacotes Validados do Criador de Abordagens (4C)</h4>
+                    <p className="text-xs text-gray-400">Escolha o produto/serviço que deseja vender nesta campanha. Os modelos já vêm com rotação anti-ban e variáveis dinâmicas.</p>
+                  </div>
+                </div>
+                <button onClick={() => setShowOutreachPackModal(false)} className="text-gray-400 hover:text-white text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10">✕ Fechar</button>
+              </div>
+
+              {/* Opção Substituir ou Somar */}
+              <div className="flex items-center gap-2 text-xs text-gray-300 bg-white/[0.03] p-2.5 rounded-xl border border-white/5">
+                <label className="flex items-center gap-2 cursor-pointer font-medium">
+                  <input
+                    type="checkbox"
+                    checked={replaceExistingTemplates}
+                    onChange={e => setReplaceExistingTemplates(e.target.checked)}
+                    className="rounded border-white/20 bg-black/50 text-purple-600 focus:ring-0"
+                  />
+                  <span>Substituir os modelos existentes desta campanha pelos novos (se desmarcado, ele adiciona aos atuais)</span>
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {/* Pacote 1: Sites */}
+                <div className="bg-black/40 border border-emerald-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-emerald-500/60 transition-all">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                        <Globe size={15} /> 1. Venda de Sites
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">4 Modelos</span>
+                    </div>
+                    <h5 className="text-sm font-bold text-white">Presença Google & Celular</h5>
+                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                      Foco em converter quem pesquisa no Google pelo celular, site rápido de 3s e botão direto de WhatsApp.
+                    </p>
+                    <ul className="text-[11px] text-gray-400 mt-2 space-y-1">
+                      <li>• Curta & Direta Anti-Ban</li>
+                      <li>• Elogio do Maps & Autoridade</li>
+                      <li>• Demonstração Pronta de 1min</li>
+                      <li>• Consultiva Frente dos Concorrentes</li>
+                    </ul>
+                  </div>
+                  <button
+                    disabled={isImportingPack}
+                    onClick={() => handleImport4cPack('site')}
+                    className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5"
+                  >
+                    {isImportingPack ? <RefreshCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    Importar Pacote de Sites
+                  </button>
+                </div>
+
+                {/* Pacote 2: Sistemas */}
+                <div className="bg-black/40 border border-blue-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-blue-500/60 transition-all">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-blue-400 flex items-center gap-1.5">
+                        <LayoutDashboard size={15} /> 2. Venda de Sistemas
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold">4 Modelos</span>
+                    </div>
+                    <h5 className="text-sm font-bold text-white">Gestão & Agendamento</h5>
+                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                      Foco em agendamento online automático 24h, fim do papel/WhatsApp manual e lembretes que zeram faltas.
+                    </p>
+                    <ul className="text-[11px] text-gray-400 mt-2 space-y-1">
+                      <li>• Curta Gestão & Zera Faltas</li>
+                      <li>• Fim do Caderno & WhatsApp</li>
+                      <li>• Demonstração do Painel Mobile</li>
+                      <li>• Consultiva de Produtividade</li>
+                    </ul>
+                  </div>
+                  <button
+                    disabled={isImportingPack}
+                    onClick={() => handleImport4cPack('sistema')}
+                    className="w-full py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-blue-600/20 flex items-center justify-center gap-1.5"
+                  >
+                    {isImportingPack ? <RefreshCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    Importar Pacote de Sistemas
+                  </button>
+                </div>
+
+                {/* Pacote 3: Automação */}
+                <div className="bg-black/40 border border-purple-500/30 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-purple-500/60 transition-all">
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <span className="text-xs font-bold text-purple-400 flex items-center gap-1.5">
+                        <Bot size={15} /> 3. Venda de Automação
+                      </span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300 font-bold">4 Modelos</span>
+                    </div>
+                    <h5 className="text-sm font-bold text-white">Atendente IA no Zap 24h</h5>
+                    <p className="text-xs text-gray-400 mt-1 leading-relaxed">
+                      Foco em resposta em 3 segundos nos fins de semana e noites, triagem de orçamentos e qualificação automática.
+                    </p>
+                    <ul className="text-[11px] text-gray-400 mt-2 space-y-1">
+                      <li>• Resposta em 3s à Noite e FDS</li>
+                      <li>• Atendimento Imediato Anti-Perda</li>
+                      <li>• Triagem de Orçamentos 24/7</li>
+                      <li>• Consultiva Conversão Imediata</li>
+                    </ul>
+                  </div>
+                  <button
+                    disabled={isImportingPack}
+                    onClick={() => handleImport4cPack('automacao')}
+                    className="w-full py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center justify-center gap-1.5"
+                  >
+                    {isImportingPack ? <RefreshCcw size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                    Importar Pacote de Automação
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {showBatchForm && (
             <div className="bg-white/5 border border-white/10 rounded-2xl p-5 flex flex-column gap-4">

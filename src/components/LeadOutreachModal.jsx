@@ -3,7 +3,7 @@ import {
   X, Sparkles, MessageSquare, Copy, Check, Send, 
   ExternalLink, Mic, Star, MapPin, CheckCircle, RefreshCcw, 
   Flame, ShieldCheck, HelpCircle, ArrowUpRight, Zap,
-  Globe, Layout, Bot, Calendar, ArrowRight
+  Globe, Layout, Bot, Calendar, ArrowRight, Megaphone
 } from 'lucide-react';
 
 const OFFER_OPTIONS = [
@@ -41,6 +41,8 @@ export default function LeadOutreachModal({ lead, onClose, onLeadUpdated }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [customText, setCustomText] = useState('');
   const [activeTab, setActiveTab] = useState('abertura'); // 'abertura' | 'funil_reuniao'
+  const [isSavingToCampaign, setIsSavingToCampaign] = useState(false);
+  const [campaignSuccess, setCampaignSuccess] = useState(false);
 
   const cleanPhone = lead?.whatsapp ? lead.whatsapp.replace(/\D/g, '') : '';
   const formattedPhone = cleanPhone.startsWith('55') ? cleanPhone : (cleanPhone ? `55${cleanPhone}` : '');
@@ -114,6 +116,66 @@ export default function LeadOutreachModal({ lead, onClose, onLeadUpdated }) {
     }
     const encoded = encodeURIComponent(text);
     window.open(`https://wa.me/${formattedPhone}?text=${encoded}`, '_blank');
+  };
+
+  const handleSendToCampaign = async (textToUse) => {
+    setIsSavingToCampaign(true);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      let templateText = textToUse || customText;
+      const compName = lead?.nome || '';
+      const cName = (lead?.nome || '').trim().split(' ')[0];
+      const city = lead?.cidade || '';
+      const niche = lead?.nicho || '';
+
+      if (compName && compName.length > 2) {
+        const regexNome = new RegExp(compName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexNome, '{empresa}');
+      }
+      if (cName && cName.length > 2 && cName !== 'Amigo') {
+        const regexClient = new RegExp(cName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexClient, '{nome}');
+      }
+      if (city && city.length > 2) {
+        const regexCidade = new RegExp(city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexCidade, '{cidade}');
+      }
+      if (niche && niche.length > 2) {
+        const regexNicho = new RegExp(niche.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexNicho, '{nicho}');
+      }
+
+      if (!templateText.includes('{Oi|Olá|Opa}') && !templateText.includes('{Olá|Oi}')) {
+        templateText = templateText.replace(/^(Olá|Oi|Opa),?/i, '{Oi|Olá|Opa}');
+      }
+
+      const activeOpt = OFFER_OPTIONS.find(o => o.id === offerType);
+      const res = await fetch('/api/whatsapp/templates/add-from-outreach', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          name: `[${activeOpt?.shortLabel || '4C'}] ${currentApproach?.title || 'Abordagem'} - ${compName || 'Lead'}`,
+          content: templateText,
+          offerType: offerType,
+          badge: currentApproach?.badge || '4C'
+        })
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setCampaignSuccess(true);
+        setTimeout(() => setCampaignSuccess(false), 5000);
+      } else {
+        alert('Erro ao salvar template: ' + (data.error || 'Tente novamente'));
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Erro de conexão com o servidor.');
+    }
+    setIsSavingToCampaign(false);
   };
 
   const currentApproach = approaches[selectedIdx] || null;
@@ -472,10 +534,10 @@ export default function LeadOutreachModal({ lead, onClose, onLeadUpdated }) {
           </button>
 
           {activeTab === 'abertura' && (
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 onClick={() => handleCopy(customText, 'main_text')}
-                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
                   copiedKey === 'main_text'
                     ? 'bg-emerald-600 text-white shadow-lg shadow-emerald-600/30'
                     : 'bg-white/10 hover:bg-white/20 text-white'
@@ -486,12 +548,32 @@ export default function LeadOutreachModal({ lead, onClose, onLeadUpdated }) {
               </button>
 
               <button
+                onClick={() => handleSendToCampaign(customText)}
+                disabled={isSavingToCampaign}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                  campaignSuccess
+                    ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30'
+                    : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/25'
+                }`}
+                title="Salvar esta abordagem nos modelos das Campanhas Automáticas"
+              >
+                {isSavingToCampaign ? (
+                  <RefreshCcw size={14} className="animate-spin" />
+                ) : campaignSuccess ? (
+                  <Check size={14} />
+                ) : (
+                  <Megaphone size={14} />
+                )}
+                {campaignSuccess ? 'Salvo na Campanha!' : 'Usar em Campanhas'}
+              </button>
+
+              <button
                 onClick={() => handleOpenWhatsApp(customText)}
                 disabled={!formattedPhone}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.02]"
+                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-lg shadow-emerald-600/30 transition-all disabled:opacity-40 disabled:cursor-not-allowed hover:scale-[1.02]"
               >
                 <img src="https://upload.wikimedia.org/wikipedia/commons/6/6b/WhatsApp.svg" alt="WA" className="w-3.5 h-3.5" />
-                Abrir WhatsApp com Mensagem
+                Abrir WhatsApp
               </button>
             </div>
           )}

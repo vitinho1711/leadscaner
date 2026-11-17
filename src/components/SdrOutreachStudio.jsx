@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, MessageSquare, Copy, Check, Send, ExternalLink, 
   Mic, Star, MapPin, RefreshCcw, Zap, Target, CheckCircle, 
-  ArrowRight, Users, Flame, BookOpen, AlertCircle, Globe, Layout, Bot, Calendar
+  ArrowRight, Users, Flame, BookOpen, AlertCircle, Globe, Layout, Bot, Calendar,
+  Megaphone
 } from 'lucide-react';
 
 const OFFER_TYPES = [
@@ -32,11 +33,13 @@ const OFFER_TYPES = [
   }
 ];
 
-export default function SdrOutreachStudio({ initialLead = null }) {
+export default function SdrOutreachStudio({ initialLead = null, setActiveTab }) {
   const [leadsList, setLeadsList] = useState([]);
   const [selectedLeadId, setSelectedLeadId] = useState(initialLead?.id || '');
   const [offerType, setOfferType] = useState((initialLead?.tipoOferta || 'site').toLowerCase());
   const [activeMode, setActiveMode] = useState('abertura'); // 'abertura' | 'funil_15min'
+  const [isSavingToCampaign, setIsSavingToCampaign] = useState(false);
+  const [campaignSuccess, setCampaignSuccess] = useState(false);
   
   // Custom lead form inputs
   const [leadForm, setLeadForm] = useState({
@@ -181,6 +184,62 @@ export default function SdrOutreachStudio({ initialLead = null }) {
     }
     const encoded = encodeURIComponent(text);
     window.open(`https://wa.me/${formattedPhone}?text=${encoded}`, '_blank');
+  };
+
+  const handleSendToCampaign = async (textToUse) => {
+    setIsSavingToCampaign(true);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token');
+      // Converte dados específicos do lead em variáveis dinâmicas de campanha para reuso em lote
+      let templateText = textToUse || customText;
+      if (leadForm.nome && leadForm.nome.length > 2) {
+        const regexNome = new RegExp(leadForm.nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexNome, '{empresa}');
+      }
+      if (clientName && clientName.length > 2 && clientName !== 'Amigo') {
+        const regexClient = new RegExp(clientName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexClient, '{nome}');
+      }
+      if (leadForm.cidade && leadForm.cidade.length > 2) {
+        const regexCidade = new RegExp(leadForm.cidade.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexCidade, '{cidade}');
+      }
+      if (leadForm.nicho && leadForm.nicho.length > 2) {
+        const regexNicho = new RegExp(leadForm.nicho.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+        templateText = templateText.replace(regexNicho, '{nicho}');
+      }
+
+      // Adiciona Spintax anti-ban na saudação se não tiver
+      if (!templateText.includes('{Oi|Olá|Opa}') && !templateText.includes('{Olá|Oi}')) {
+        templateText = templateText.replace(/^(Olá|Oi|Opa),?/i, '{Oi|Olá|Opa}');
+      }
+
+      const res = await fetch('/api/whatsapp/templates/add-from-outreach', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          name: `[${activeOfferObj.badge}] ${currentApp?.title || 'Abordagem 4C'}`,
+          content: templateText,
+          offerType: offerType,
+          badge: currentApp?.badge || '4C'
+        })
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        setCampaignSuccess(true);
+        setTimeout(() => setCampaignSuccess(false), 6000);
+      } else {
+        alert('Erro ao salvar template: ' + (data.error || 'Tente novamente'));
+      }
+    } catch (e) {
+      console.error(e);
+      alert('Erro ao conectar com o servidor.');
+    }
+    setIsSavingToCampaign(false);
   };
 
   const currentApp = approaches[activeIdx] || null;
@@ -489,10 +548,10 @@ export default function SdrOutreachStudio({ initialLead = null }) {
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         onClick={() => handleCopy(customText, 'main_btn')}
-                        className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                        className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all ${
                           copiedKey === 'main_btn'
                             ? 'bg-emerald-600 text-white'
                             : 'bg-white/10 hover:bg-white/20 text-white'
@@ -500,6 +559,26 @@ export default function SdrOutreachStudio({ initialLead = null }) {
                       >
                         {copiedKey === 'main_btn' ? <Check size={14} /> : <Copy size={14} />}
                         {copiedKey === 'main_btn' ? 'Copiado!' : 'Copiar Texto'}
+                      </button>
+
+                      <button
+                        onClick={() => handleSendToCampaign(customText)}
+                        disabled={isSavingToCampaign}
+                        className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+                          campaignSuccess
+                            ? 'bg-purple-600 text-white shadow-lg shadow-purple-600/30'
+                            : 'bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white shadow-lg shadow-purple-600/25'
+                        }`}
+                        title="Salvar esta abordagem nos modelos das Campanhas Automáticas Anti-Ban"
+                      >
+                        {isSavingToCampaign ? (
+                          <RefreshCcw size={14} className="animate-spin" />
+                        ) : campaignSuccess ? (
+                          <Check size={14} />
+                        ) : (
+                          <Megaphone size={14} />
+                        )}
+                        {campaignSuccess ? 'Salvo na Campanha!' : 'Usar em Campanhas Automáticas'}
                       </button>
 
                       <button
@@ -512,6 +591,24 @@ export default function SdrOutreachStudio({ initialLead = null }) {
                       </button>
                     </div>
                   </div>
+
+                  {/* Alerta de Sucesso da Campanha */}
+                  {campaignSuccess && (
+                    <div className="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3 text-xs animate-fade-in">
+                      <span className="text-purple-300 font-semibold flex items-center gap-1.5">
+                        <CheckCircle size={15} className="text-emerald-400" />
+                        Abordagem adicionada aos modelos de <strong>Campanhas Automáticas</strong>! Convertida com variáveis ({'{nome}'}, {'{empresa}'}, {'{cidade}'}) e Spintax anti-ban.
+                      </span>
+                      {setActiveTab && (
+                        <button
+                          onClick={() => setActiveTab('campanhas')}
+                          className="px-3 py-1 bg-purple-600 hover:bg-purple-500 text-white rounded-lg font-bold text-xs shrink-0 flex items-center gap-1 shadow-md shadow-purple-900/30"
+                        >
+                          Ir para Campanhas <ArrowRight size={12} />
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Message Editor */}
                   <div className="space-y-2">

@@ -3015,7 +3015,144 @@ app.post('/api/whatsapp/templates', checkTrialActive, checkProTier, (req, res) =
   const userTpls = incoming.map(t => ({ ...t, userId: req.user.id }));
   campaignTemplates = [...otherTemplates, ...userTpls];
   saveTemplates(); 
-  res.json({ success: true }); 
+  res.json({ success: true, count: userTpls.length }); 
+});
+
+// INTEGRAÇÃO: Adicionar template direto do Criador de Abordagens
+app.post('/api/whatsapp/templates/add-from-outreach', checkTrialActive, checkProTier, (req, res) => {
+  try {
+    const { name, content, offerType = 'site', badge = 'Abordagem 4C' } = req.body;
+    if (!content || !content.trim()) {
+      return res.status(400).json({ error: 'Conteúdo da mensagem é obrigatório.' });
+    }
+
+    const offerPrefix = offerType === 'sistema' ? '💻 [Sistema 4C]' : offerType === 'automacao' ? '🤖 [Automação 4C]' : '🌐 [Site 4C]';
+    const templateName = name || `${offerPrefix} ${badge} - ${new Date().toLocaleDateString('pt-BR')}`;
+
+    const newTpl = {
+      id: Date.now(),
+      name: templateName,
+      type: 'Primeiro Contato (4C)',
+      status: 'Ativa',
+      content: content.trim(),
+      uses: 0,
+      responseRate: '0%',
+      color: offerType === 'sistema' ? 'blue' : offerType === 'automacao' ? 'purple' : 'emerald',
+      responses: 0,
+      deals: 0,
+      isActive: true,
+      offerType: offerType,
+      userId: req.user.id
+    };
+
+    campaignTemplates.push(newTpl);
+    saveTemplates();
+
+    const userTemplates = campaignTemplates.filter(t => t.userId === req.user.id);
+    res.json({ success: true, message: 'Abordagem adicionada com sucesso aos modelos de campanha!', template: newTpl, data: userTemplates });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// INTEGRAÇÃO: Importar Pacote Completo 4C para Campanhas Automáticas
+app.post('/api/whatsapp/templates/import-4c-pack', checkTrialActive, checkProTier, (req, res) => {
+  try {
+    const { offerType = 'site', replaceAll = false } = req.body;
+    const now = Date.now();
+
+    const PACKS = {
+      site: [
+        {
+          name: '🌐 [Site 4C] 1. Curta & Direta Anti-Ban',
+          content: '{Oi|Olá|Opa} {nome}! Tudo bem? Vi que vocês realizam um ótimo trabalho com {nicho} em {cidade}.\n\nDesenvolvemos uma proposta de site moderno e rápido no celular para a {empresa}, com botão direto de WhatsApp para captar quem pesquisa no Google. Posso te mandar uma demonstração de 1 minuto para dar uma olhada sem compromisso?'
+        },
+        {
+          name: '🌐 [Site 4C] 2. Google Maps & Reputação',
+          content: '{Olá|Oi}, equipe da {empresa}! Tudo bem?\n\nEstava acompanhando o trabalho de vocês em {cidade} e vi as avaliações positivas no Google. Parabéns pela reputação!\n\nMontamos uma demonstração estratégica de uma página pensada exatamente para converter quem pesquisa no Google em novos clientes no WhatsApp. Posso te encaminhar a prévia para você ver como ficou?'
+        },
+        {
+          name: '🌐 [Site 4C] 3. Demonstração Pronta no Celular',
+          content: '{Oi|Olá} {nome}, tudo joia? Preparamos uma demonstração interativa exclusiva pensada especialmente para a {empresa} aqui em {cidade}.\n\nO site carrega em menos de 3 segundos no celular e tem botão direto pro WhatsApp. Leva menos de 1 minuto para ver. Posso te enviar a demonstração por aqui?'
+        },
+        {
+          name: '🌐 [Site 4C] 4. Consultiva & Frente dos Concorrentes',
+          content: '{Olá|Oi} {nome}! Tudo certo?\n\nAnalisando a presença de empresas de {nicho} em {cidade}, muitos concorrentes ainda não têm um canal rápido de WhatsApp no Google. Conseguimos deixar a {empresa} na frente com a estrutura que desenhamos.\n\nFaz sentido te mandar uma prévia rápida de 1 minuto?'
+        }
+      ],
+      sistema: [
+        {
+          name: '💻 [Sistema 4C] 1. Curta Gestão & Zera Faltas',
+          content: '{Oi|Olá|Opa} {nome}! Tudo bem? Vi que vocês atendem {nicho} em {cidade}.\n\nDesenvolvemos um sistema simples de agendamento online e controle de clientes direto no celular para o setor de vocês, que elimina confusão de horários, papelada e reduz 80% das faltas. Posso te mandar uma demonstração rápida de 30 segundos para ver como funciona?'
+        },
+        {
+          name: '💻 [Sistema 4C] 2. Fim da Confusão de Horários no Whats',
+          content: '{Olá|Oi}, equipe da {empresa}! Tudo bem?\n\nEstava acompanhando o trabalho de vocês com {nicho} em {cidade} e o movimento bacana que têm no Google!\n\nConforme o volume de clientes cresce, muitos negócios perdem tempo organizando agendamentos e pedidos manualmente. Criamos uma demonstração de um sistema sob medida para a {empresa} que organiza a agenda, lembretes de WhatsApp e caixa com 1 clique.\n\nPosso te mandar uma prévia para você avaliar sem custo?'
+        },
+        {
+          name: '💻 [Sistema 4C] 3. Demonstração do Painel Online',
+          content: '{Oi|Olá} {nome}, tudo joia? Preparamos uma demonstração exclusiva de um sistema de gestão e agendamentos pensado especialmente para a rotina da {empresa}.\n\nEle roda no celular sem precisar instalar nada e envia lembretes automáticos no WhatsApp que praticamente zeram os esquecimentos de horários. Leva menos de 1 minuto para ver. Posso te enviar o acesso de demonstração por aqui?'
+        },
+        {
+          name: '💻 [Sistema 4C] 4. Consultiva de Produtividade',
+          content: '{Olá|Oi} {nome}! Tudo certo?\n\nConversando com vários empresários de {nicho} aqui em {cidade}, o maior gargalo costuma ser o tempo gasto marcando horários no WhatsApp ou furos de caixa. Estruturamos um sistema web leve e direto ao ponto que resolve isso.\n\nFaz sentido te mandar um vídeo de 1 minuto mostrando como funciona na prática?'
+        }
+      ],
+      automacao: [
+        {
+          name: '🤖 [Automação 4C] 1. Resposta em 3s à Noite e FDS',
+          content: '{Oi|Olá|Opa} {nome}! Tudo bem? Vi a presença da {empresa} em {cidade}.\n\nVocê já reparou quantas pessoas mandam mensagem querendo saber preços ou horários à noite ou fim de semana e acabam esfriando? Criamos uma automação com IA que atende no seu WhatsApp em 3 segundos, responde dúvidas e agenda orçamentos 24h por dia. Posso te mandar uma demonstração para testar no celular?'
+        },
+        {
+          name: '🤖 [Automação 4C] 2. Atendimento Imediato Anti-Perda',
+          content: '{Olá|Oi}, equipe da {empresa}! Tudo bem?\n\nNo setor de {nicho} em {cidade}, quando um cliente manda mensagem querendo comprar ou agendar, cada minuto de espera reduz a chance de fechar. Quem responde primeiro quase sempre leva o pedido.\n\nDesenvolvemos um atendente com IA para WhatsApp que atende em 3 segundos, qualifica o lead e já entrega o cliente pronto para a sua equipe fechar. Posso te mandar uma prévia para você testar conversando com o robô?'
+        },
+        {
+          name: '🤖 [Automação 4C] 3. Triagem de Orçamentos 24h',
+          content: '{Oi|Olá} {nome}, tudo joia? Preparamos uma demonstração prática de uma IA de atendimento pensada especialmente para a rotina da {empresa}.\n\nEla atende clientes no WhatsApp mesmo com a empresa fechada, passa valores iniciais e recolhe contatos qualificados. Posso te mandar o link para você simular um atendimento agora?'
+        },
+        {
+          name: '🤖 [Automação 4C] 4. Consultiva Conversão Imediata',
+          content: '{Olá|Oi} {nome}! Tudo bem?\n\nAnalisando o fluxo de atendimentos de empresas de {nicho} em {cidade}, o maior desafio é conseguir responder todo mundo com rapidez nos horários de pico. Uma automação inteligente no WhatsApp economiza até 3 horas por dia da sua equipe.\n\nFaz sentido te mandar um teste de 1 minuto sem compromisso?'
+        }
+      ]
+    };
+
+    const selectedPack = PACKS[offerType] || PACKS.site;
+    const newTemplates = selectedPack.map((p, idx) => ({
+      id: now + idx,
+      name: p.name,
+      type: 'Primeiro Contato (4C)',
+      status: 'Ativa',
+      content: p.content,
+      uses: 0,
+      responseRate: '0%',
+      color: offerType === 'sistema' ? 'blue' : offerType === 'automacao' ? 'purple' : 'emerald',
+      responses: 0,
+      deals: 0,
+      isActive: true,
+      offerType: offerType,
+      userId: req.user.id
+    }));
+
+    if (replaceAll) {
+      const otherTemplates = campaignTemplates.filter(t => t.userId !== req.user.id);
+      campaignTemplates = [...otherTemplates, ...newTemplates];
+    } else {
+      campaignTemplates.push(...newTemplates);
+    }
+    saveTemplates();
+
+    const userTemplates = campaignTemplates.filter(t => t.userId === req.user.id);
+    res.json({
+      success: true,
+      message: `Pacote de 4 abordagens 4C (${offerType.toUpperCase()}) importado com sucesso!`,
+      addedCount: newTemplates.length,
+      data: userTemplates
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.post('/api/whatsapp/message', checkTrialActive, async (req, res) => {
