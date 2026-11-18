@@ -59,8 +59,8 @@ export default function LeadScannerSettings() {
     let timeoutId;
     const checkWa = async () => {
       try {
-        const token = localStorage.getItem('sdr_jwt_token');
-        const res = await fetch('/api/whatsapp/status', {
+        const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+        const res = await fetch('/api/whatsapp/status?t=' + Date.now(), {
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
         if (res.ok) setWaData(await res.json());
@@ -77,7 +77,7 @@ export default function LeadScannerSettings() {
     setIsSavingConfig(true);
     setTestResult(null);
     try {
-      const token = localStorage.getItem('sdr_jwt_token');
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       
       // Save profile name if on profile/outros tab
       if (userName) {
@@ -190,9 +190,9 @@ export default function LeadScannerSettings() {
 
   const handleReconnect = async () => {
     setIsReconnecting(true);
-    setWaData(prev => ({ ...prev, status: 'STARTING', qr: null }));
+    setWaData({ status: 'STARTING', qr: null, error: null });
     try {
-      const token = localStorage.getItem('sdr_jwt_token');
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       await fetch('/api/whatsapp/reconnect', { 
         method: 'POST',
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
@@ -205,9 +205,9 @@ export default function LeadScannerSettings() {
 
   const handleDisconnect = async () => {
     setIsReconnecting(true);
-    setWaData({ status: 'DISCONNECTED', qr: null });
+    setWaData({ status: 'DISCONNECTED', qr: null, error: null });
     try {
-      const token = localStorage.getItem('sdr_jwt_token');
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       await fetch('/api/whatsapp/disconnect', { 
         method: 'POST',
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}

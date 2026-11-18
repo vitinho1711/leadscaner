@@ -929,20 +929,24 @@ function getEffectiveWaUserId(userId) {
 
 async function cleanSessionSafely(userId) {
   userId = getEffectiveWaUserId(userId);
+  killZombieChromeForUser(userId);
+  releasePuppeteerLocks(userId);
+  await new Promise(r => setTimeout(r, 600));
+
   const sessionDir = path.join(AUTH_DIR, `session-${userId}`);
   if (!fs.existsSync(sessionDir)) return;
   
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 3; i++) {
     try {
       fs.rmSync(sessionDir, { recursive: true, force: true });
       console.log(`Sessão do usuário ${userId} limpa.`);
       return;
     } catch (err) {
       if (err.code === 'EBUSY' || err.code === 'ENOTEMPTY' || err.code === 'EPERM') {
-        console.warn(`Sessão ${userId} em uso. Tentativa ${i+1}...`);
-        await new Promise(resolve => setTimeout(resolve, 1500));
+        killZombieChromeForUser(userId);
+        releasePuppeteerLocks(userId);
+        await new Promise(resolve => setTimeout(resolve, 800));
       } else {
-        console.error(`Erro ao limpar sessão ${userId}:`, err);
         break;
       }
     }
@@ -998,6 +1002,7 @@ function resolveChromiumPath() {
 
 function releasePuppeteerLocks(userId) {
   try {
+    userId = getEffectiveWaUserId(userId);
     const sessionDir = path.join(AUTH_DIR, `session-${userId}`);
     if (fs.existsSync(sessionDir)) {
       const lockFiles = [
@@ -1006,7 +1011,8 @@ function releasePuppeteerLocks(userId) {
         'SingletonSocket',
         'DevToolsActivePort',
         'lockfile',
-        'Default/Preferences.lock'
+        'Default/Preferences.lock',
+        'Default/LOCK'
       ];
       for (const lf of lockFiles) {
         const full = path.join(sessionDir, lf);
@@ -1017,6 +1023,23 @@ function releasePuppeteerLocks(userId) {
           }
         } catch (e) {}
       }
+
+      // Varredura recursiva para qualquer arquivo 'LOCK' ou 'lockfile'
+      const sweepLocks = (dir, depth = 0) => {
+        if (depth > 4) return;
+        try {
+          const files = fs.readdirSync(dir, { withFileTypes: true });
+          for (const f of files) {
+            const p = path.join(dir, f.name);
+            if (f.isDirectory()) {
+              sweepLocks(p, depth + 1);
+            } else if (f.name === 'LOCK' || f.name === 'lockfile' || f.name.startsWith('Singleton')) {
+              try { fs.unlinkSync(p); } catch (e) {}
+            }
+          }
+        } catch (e) {}
+      };
+      sweepLocks(sessionDir);
     }
   } catch (err) {
     console.warn(`[WhatsApp ${userId}] Aviso ao limpar travas:`, err.message);
@@ -1024,11 +1047,22 @@ function releasePuppeteerLocks(userId) {
 }
 
 function killZombieChromeForUser(userId) {
+  userId = getEffectiveWaUserId(userId);
   if (process.platform === 'win32') {
     try {
       const { execSync } = require('child_process');
-      execSync(`wmic process where "name='chrome.exe' and CommandLine like '%session-${userId}%'" call terminate`, { stdio: 'ignore' });
+      const psCmd = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*session-${userId}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
+      execSync(`powershell -NoProfile -NonInteractive -Command "${psCmd}"`, { stdio: 'ignore', timeout: 5000 });
     } catch(e) {}
+    try {
+      const { execSync } = require('child_process');
+      execSync(`wmic process where "name='chrome.exe' and CommandLine like '%session-${userId}%'" call terminate`, { stdio: 'ignore', timeout: 2000 });
+    } catch(e) {}
+  } else {
+    try {
+      const { execSync } = require('child_process');
+      execSync(`pkill -9 -f "session-${userId}" || true`, { stdio: 'ignore' });
+    } catch (e) {}
   }
 }
 
@@ -1267,7 +1301,6 @@ function initUserWhatsApp(userId) {
     console.error(`[Bot Error] Falha na inicialização do WhatsApp para usuário ${userId}:`, err); 
     userWhatsappStatus[userId] = 'DISCONNECTED';
     userQrCodes[userId] = null;
-    userWhatsappError[userId] = (err && (err.message || err.stack)) || String(err);
     delete whatsappClients[userId];
 
     const errMsg = (err && (err.message || String(err))) || '';
@@ -1275,6 +1308,9 @@ function initUserWhatsApp(userId) {
       console.warn(`[WhatsApp ${userId}] Detectado lock residual do navegador. Limpando processos e travas para auto-recuperação...`);
       killZombieChromeForUser(userId);
       releasePuppeteerLocks(userId);
+      userWhatsappError[userId] = null;
+    } else {
+      userWhatsappError[userId] = errMsg;
     }
   });
 }
@@ -1397,8 +1433,10 @@ app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
       try { await whatsappClients[userId].destroy(); } catch (e) {}
       delete whatsappClients[userId];
     }
-    await new Promise(r => setTimeout(r, 800));
-    await cleanSessionSafely(userId);
+    // Garante que qualquer processo zumbi do Chrome seja morto e as travas removidas
+    killZombieChromeForUser(userId);
+    releasePuppeteerLocks(userId);
+    await new Promise(r => setTimeout(r, 600));
     initUserWhatsApp(userId);
   } catch (err) {
     console.error(`[WhatsApp ${userId}] Erro ao reconectar:`, err);
