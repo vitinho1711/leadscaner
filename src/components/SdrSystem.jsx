@@ -19,7 +19,7 @@ import {
   CheckCircle, Zap, ShieldCheck, ChevronRight, Activity, Bell, Send,
   Target, BarChart2, MessageCircle, RefreshCcw, Trash2,
   Megaphone, Play, Square, Plus, PenLine, Copy, AlertTriangle, Shuffle,
-  Power, Rocket, RotateCcw, Pause, LayoutDashboard, PlusCircle, History, Mail, Settings, User, LogOut, Monitor, Gift, Sparkles, Loader2, Globe, BookOpen, Search
+  Power, Rocket, RotateCcw, Pause, LayoutDashboard, PlusCircle, History, Mail, Settings, User, LogOut, Monitor, Gift, Sparkles, Loader2, Globe, BookOpen, Search, Phone, PhoneCall, X, Check
 } from 'lucide-react';
 
 export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }) {
@@ -971,6 +971,21 @@ function SdrCampaign({ setActiveTab }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'selected' | 'ready' | 'pending'
 
+  // Modal e Ações de Adicionar Lead de Teste por WhatsApp
+  const [showAddLeadModal, setShowAddLeadModal] = useState(false);
+  const [testForm, setTestForm] = useState({
+    whatsapp: '',
+    nome: '',
+    nicho: 'Barbearia',
+    cidade: 'Belo Horizonte, MG',
+    semSite: true,
+    rating: '4.9',
+    reviews: '38'
+  });
+  const [isSavingLead, setIsSavingLead] = useState(false);
+  const [directSendingId, setDirectSendingId] = useState(null);
+  const [directTestStatus, setDirectTestStatus] = useState(null); // { type: 'success' | 'error', message: '' }
+
   useEffect(() => {
     const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
     fetch('/api/leads?t=' + Date.now(), {
@@ -979,14 +994,18 @@ function SdrCampaign({ setActiveTab }) {
       .then(r => r.json())
       .then(j => { 
         if (j.data && Array.isArray(j.data)) {
-          setLeads(j.data); 
+          const normalized = j.data.map(l => ({
+            ...l,
+            whatsapp: (l.whatsapp && l.whatsapp !== 'não informado') ? l.whatsapp : (l.telefone || l.whatsapp)
+          }));
+          setLeads(normalized); 
           const pre = sessionStorage.getItem('preSelectedLeads') || localStorage.getItem('preSelectedLeads');
           let selected = new Set();
           if (pre) {
             try {
               const parsed = JSON.parse(pre);
               const preIds = new Set((Array.isArray(parsed) ? parsed : []).map(String));
-              const validPreIds = j.data
+              const validPreIds = normalized
                 .filter(l => preIds.has(String(l.id)) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5)
                 .map(l => l.id);
               if (validPreIds.length > 0) {
@@ -997,7 +1016,7 @@ function SdrCampaign({ setActiveTab }) {
           
           // Se não havia pré-seleção ou os IDs não bateram, pré-seleciona os leads com WhatsApp válido por padrão
           if (selected.size === 0) {
-            const allValid = j.data
+            const allValid = normalized
               .filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5)
               .map(l => l.id);
             selected = new Set(allValid);
@@ -1131,6 +1150,193 @@ function SdrCampaign({ setActiveTab }) {
     setTimeout(() => setCopiedLeadId(null), 2500);
   };
 
+  // Salvar novo lead inserido manualmente para testes
+  const handleSaveTestLead = async (sendImmediate = false) => {
+    let cleanPhone = String(testForm.whatsapp || '').replace(/\D/g, '');
+    if (!cleanPhone || cleanPhone.length < 8) {
+      alert('Por favor, informe um número de WhatsApp válido com DDD (ex: 31999998888 ou 11988887777).');
+      return;
+    }
+    if (!cleanPhone.startsWith('55') && (cleanPhone.length === 10 || cleanPhone.length === 11)) {
+      cleanPhone = '55' + cleanPhone;
+    }
+
+    setIsSavingLead(true);
+    setDirectTestStatus(null);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      const leadName = testForm.nome.trim() || `Lead Teste (${testForm.nicho})`;
+      const testLead = {
+        id: 'test_' + Date.now().toString(36),
+        nome: leadName,
+        nicho: testForm.nicho.trim() || 'Comércio Local',
+        whatsapp: cleanPhone,
+        telefone: cleanPhone,
+        cidade: testForm.cidade.trim() || 'Belo Horizonte, MG',
+        semSite: Boolean(testForm.semSite),
+        site: testForm.semSite ? 'não informado' : 'www.exemplo.com.br',
+        siteUrl: testForm.semSite ? '' : 'https://exemplo.com.br',
+        nota: parseFloat(testForm.rating) || 4.9,
+        rating: parseFloat(testForm.rating) || 4.9,
+        reviews: parseInt(testForm.reviews) || 38,
+        avaliacoes: parseInt(testForm.reviews) || 38,
+        status: 'FRIO',
+        score: 10,
+        isTestLead: true
+      };
+
+      // Salva no backend
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify(testLead)
+      });
+      const data = await res.json();
+      const savedLead = (data.data && data.data[0]) || (data.leads && data.leads[0]) || testLead;
+
+      // Adiciona na lista local no topo e seleciona automaticamente
+      setLeads(prev => [savedLead, ...prev.filter(l => l.id !== savedLead.id && l.whatsapp !== savedLead.whatsapp)]);
+      setSelectedLeads(prev => new Set([savedLead.id, ...prev]));
+
+      // Gera a abordagem 4C personalizada com IA imediatamente
+      let generatedMessage = '';
+      try {
+        const aiRes = await fetch('/api/ai/regenerate-lead-message', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            lead: savedLead,
+            offerType,
+            angle,
+            salesperson
+          })
+        });
+        const aiData = await aiRes.json();
+        if (aiData.success && aiData.message) {
+          generatedMessage = aiData.message;
+          setPersonalizedMessages(prev => ({ ...prev, [savedLead.id]: generatedMessage }));
+        }
+      } catch (aiErr) {
+        console.warn('Erro ao gerar abordagem para o lead de teste:', aiErr);
+      }
+
+      if (sendImmediate) {
+        const msgToSend = generatedMessage || `Olá ${savedLead.nome}! Tudo bem? Vi seu estabelecimento no Google e gostaria de fazer uma pergunta rápida sobre seu atendimento. Podemos conversar 1 minuto?`;
+        const sendRes = await fetch('/api/whatsapp/message', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            number: savedLead.whatsapp,
+            message: msgToSend
+          })
+        });
+        const sendData = await sendRes.json();
+        if (sendData.success) {
+          setDirectTestStatus({
+            type: 'success',
+            message: `🚀 Mensagem de teste enviada com sucesso no WhatsApp para ${savedLead.whatsapp}!`
+          });
+        } else {
+          setDirectTestStatus({
+            type: 'error',
+            message: `Lead salvo com sucesso, mas o envio no WhatsApp falhou: ${sendData.error || 'Verifique se o WhatsApp está conectado.'}`
+          });
+        }
+      } else {
+        setDirectTestStatus({
+          type: 'success',
+          message: `✅ Lead ${savedLead.nome} (${savedLead.whatsapp}) adicionado e selecionado para a campanha!`
+        });
+      }
+
+      setShowAddLeadModal(false);
+      setTestForm({
+        whatsapp: '',
+        nome: '',
+        nicho: 'Barbearia',
+        cidade: 'Belo Horizonte, MG',
+        semSite: true,
+        rating: '4.9',
+        reviews: '38'
+      });
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao salvar lead: ' + err.message);
+    }
+    setIsSavingLead(false);
+  };
+
+  // Disparo direto de teste para qualquer lead
+  const handleSendDirectTest = async (lead) => {
+    setDirectSendingId(lead.id);
+    setDirectTestStatus(null);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      let msgToSend = personalizedMessages[lead.id];
+      if (!msgToSend) {
+        const aiRes = await fetch('/api/ai/regenerate-lead-message', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          },
+          body: JSON.stringify({
+            lead,
+            offerType,
+            angle,
+            salesperson
+          })
+        });
+        const aiData = await aiRes.json();
+        if (aiData.success && aiData.message) {
+          msgToSend = aiData.message;
+          setPersonalizedMessages(prev => ({ ...prev, [lead.id]: msgToSend }));
+        } else {
+          msgToSend = `Olá ${lead.nome}! Tudo bem? Vi seu perfil no Google e gostaria de apresentar uma oportunidade rápida. Podemos conversar 1 minuto?`;
+        }
+      }
+
+      const sendRes = await fetch('/api/whatsapp/message', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          number: lead.whatsapp,
+          message: msgToSend
+        })
+      });
+      const sendData = await sendRes.json();
+      if (sendData.success) {
+        setDirectTestStatus({
+          type: 'success',
+          message: `🚀 Mensagem de teste enviada com sucesso no WhatsApp para ${lead.nome} (${lead.whatsapp})!`
+        });
+      } else {
+        setDirectTestStatus({
+          type: 'error',
+          message: `Erro ao enviar para ${lead.whatsapp}: ${sendData.error || 'Verifique a conexão do WhatsApp.'}`
+        });
+      }
+    } catch (e) {
+      setDirectTestStatus({
+        type: 'error',
+        message: `Falha na requisição de envio: ${e.message}`
+      });
+    }
+    setDirectSendingId(null);
+  };
+
   const startCampaign = async () => {
     const selected = leads.filter(l => selectedLeads.has(l.id) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5);
     if (!selected.length) return alert('Selecione pelo menos um estabelecimento com WhatsApp válido.');
@@ -1257,6 +1463,27 @@ function SdrCampaign({ setActiveTab }) {
         <SdrOutreachStudio setActiveTab={setActiveTab} />
       ) : (
         <>
+          {/* Alerta de Feedback de Teste Imediato / Novo Lead */}
+          {directTestStatus && (
+            <div className={`p-4 rounded-xl border flex items-center justify-between gap-3 animate-fade-in shadow-lg ${
+              directTestStatus.type === 'success'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+                : 'bg-red-500/15 border-red-500/40 text-red-200'
+            }`}>
+              <div className="flex items-center gap-2 text-xs font-semibold">
+                {directTestStatus.type === 'success' ? <CheckCircle size={16} className="text-emerald-400 shrink-0" /> : <AlertTriangle size={16} className="text-red-400 shrink-0" />}
+                <span>{directTestStatus.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDirectTestStatus(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-gray-400 hover:text-white transition-colors"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
           {/* Campaign Progress & Real-time Logs */}
           {(campaign.isRunning || (campaign.actionLog && campaign.actionLog.length > 0)) && (
             <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-6 relative overflow-hidden animate-fade-in shadow-2xl">
@@ -1476,6 +1703,16 @@ function SdrCampaign({ setActiveTab }) {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                onClick={() => setShowAddLeadModal(true)}
+                className="px-4 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/30 flex items-center gap-2"
+                title="Cadastrar um número de WhatsApp para testar a abordagem e o disparo"
+              >
+                <Plus size={15} />
+                <span>Adicionar Número para Testar</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={handleGenerateBatchPersonalized}
                 disabled={isGeneratingPersonalized || selectedCount === 0}
                 className="px-5 py-2.5 bg-gradient-to-r from-purple-600 via-indigo-600 to-purple-600 hover:from-purple-500 hover:to-indigo-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-purple-600/30 flex items-center gap-2"
@@ -1554,10 +1791,19 @@ function SdrCampaign({ setActiveTab }) {
               {/* Lista dos Estabelecimentos e suas Mensagens Personalizadas */}
               <div className="space-y-3 max-h-[750px] overflow-y-auto pr-1 custom-scrollbar">
                 {filteredLeads.length === 0 ? (
-                  <div className="p-12 text-center text-gray-500 bg-white/[0.02] border border-white/5 rounded-2xl">
-                    <Users size={36} className="mx-auto mb-2 opacity-30 text-purple-400" />
-                    <p className="text-sm font-semibold text-gray-400">Nenhum estabelecimento encontrado com os filtros atuais.</p>
-                    <p className="text-xs text-gray-600 mt-1">Extraia novos leads ou altere o termo de busca.</p>
+                  <div className="p-12 text-center text-gray-500 bg-white/[0.02] border border-white/5 rounded-2xl space-y-4">
+                    <Users size={36} className="mx-auto opacity-30 text-purple-400" />
+                    <div>
+                      <p className="text-sm font-semibold text-gray-300">Nenhum estabelecimento encontrado com os filtros atuais.</p>
+                      <p className="text-xs text-gray-500 mt-1">Cadastre o seu próprio WhatsApp ou um número de teste para validar o disparo e a abordagem 4C agora mesmo.</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddLeadModal(true)}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/30"
+                    >
+                      <Plus size={16} /> Adicionar Meu Número para Testar Agora
+                    </button>
                   </div>
                 ) : (
                   filteredLeads.map((l) => {
@@ -1674,7 +1920,28 @@ function SdrCampaign({ setActiveTab }) {
                               <span className="text-[10px] text-gray-500 flex items-center gap-1">
                                 <Zap size={11} className="text-yellow-400" /> Mensagem exclusiva para este estabelecimento
                               </span>
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                {/* Botão de Disparo de Teste Imediato por Lead */}
+                                <button
+                                  type="button"
+                                  onClick={() => handleSendDirectTest(l)}
+                                  disabled={directSendingId === l.id}
+                                  className="px-2.5 py-1 bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white border border-emerald-500/30 rounded-lg text-[11px] font-bold transition-all flex items-center gap-1 shadow-sm"
+                                  title="Disparar mensagem de teste imediatamente para este número no WhatsApp"
+                                >
+                                  {directSendingId === l.id ? (
+                                    <>
+                                      <RefreshCcw size={11} className="animate-spin text-amber-300" />
+                                      <span>Enviando no Zap...</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Send size={11} className="text-emerald-400" />
+                                      <span>Testar Envio no Zap</span>
+                                    </>
+                                  )}
+                                </button>
+
                                 <button
                                   type="button"
                                   onClick={() => handleRegenerateSingleLead(l)}
@@ -1844,6 +2111,200 @@ function SdrCampaign({ setActiveTab }) {
             </div>
           </div>
         </>
+      )}
+
+      {/* MODAL ADICIONAR LEAD DE TESTE POR WHATSAPP */}
+      {showAddLeadModal && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-[#0e0e17] border border-purple-500/30 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative space-y-5 animate-scale-in">
+            {/* Header Modal */}
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-emerald-400">
+                  <Phone size={20} />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-white flex items-center gap-2">
+                    Adicionar Lead de Teste por WhatsApp
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    Informe o número (seu ou de teste) para validar a abordagem da IA e testar o envio.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowAddLeadModal(false)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Formulário */}
+            <div className="space-y-4 text-xs">
+              {/* WhatsApp (Campo Principal) */}
+              <div>
+                <label className="block text-gray-300 font-bold mb-1.5 flex items-center justify-between">
+                  <span>📱 Número de WhatsApp com DDD *</span>
+                  <span className="text-[10px] text-emerald-400 font-normal">Obrigatório</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type="text"
+                    value={testForm.whatsapp}
+                    onChange={e => setTestForm(prev => ({ ...prev, whatsapp: e.target.value }))}
+                    placeholder="Ex: (31) 99999-8888 ou 31999998888"
+                    className="w-full bg-black/60 border border-emerald-500/50 rounded-xl px-4 py-2.5 text-sm text-white placeholder-gray-500 font-mono focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    autoFocus
+                  />
+                </div>
+                <p className="text-[10px] text-gray-500 mt-1">
+                  Formatado automaticamente com DDI Brasil (+55).
+                </p>
+              </div>
+
+              {/* Nicho / Ramo de Atuação com Tags Rápidas */}
+              <div>
+                <label className="block text-gray-300 font-bold mb-1.5">
+                  🏷️ Nicho / Segmento da Empresa
+                </label>
+                <input
+                  type="text"
+                  value={testForm.nicho}
+                  onChange={e => setTestForm(prev => ({ ...prev, nicho: e.target.value }))}
+                  placeholder="Ex: Barbearia, Restaurante, Odontologia..."
+                  className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500 mb-2"
+                />
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Barbearia', 'Hamburgueria', 'Restaurante', 
+                    'Clínica Odonto', 'Estética', 'Oficina Mecânica', 
+                    'Academia', 'Pet Shop'
+                  ].map(n => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setTestForm(prev => ({ ...prev, nicho: n }))}
+                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-all ${
+                        testForm.nicho === n
+                          ? 'bg-purple-600/30 border-purple-500 text-purple-200'
+                          : 'bg-white/5 border-white/10 text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {n}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Nome da Empresa */}
+              <div>
+                <label className="block text-gray-300 font-bold mb-1.5">
+                  🏢 Nome do Estabelecimento / Contato
+                </label>
+                <input
+                  type="text"
+                  value={testForm.nome}
+                  onChange={e => setTestForm(prev => ({ ...prev, nome: e.target.value }))}
+                  placeholder="Ex: Barbearia Vip BH (ou seu nome)"
+                  className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                />
+              </div>
+
+              {/* Cidade & Estado */}
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-gray-300 font-bold mb-1.5">
+                    📍 Cidade / Região
+                  </label>
+                  <input
+                    type="text"
+                    value={testForm.cidade}
+                    onChange={e => setTestForm(prev => ({ ...prev, cidade: e.target.value }))}
+                    placeholder="Ex: Belo Horizonte, MG"
+                    className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-gray-300 font-bold mb-1.5">
+                    ⭐ Nota & Avaliações Google
+                  </label>
+                  <input
+                    type="text"
+                    value={`${testForm.rating} (${testForm.reviews} avaliações)`}
+                    onChange={e => {
+                      const match = e.target.value.match(/([\d\.]+)/);
+                      if (match) setTestForm(prev => ({ ...prev, rating: match[1] }));
+                    }}
+                    placeholder="4.9 (38 avaliações)"
+                    className="w-full bg-black/60 border border-white/10 rounded-xl px-3 py-2 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-purple-500"
+                  />
+                </div>
+              </div>
+
+              {/* Toggle de Site */}
+              <div className="p-3 bg-white/[0.03] border border-white/5 rounded-xl flex items-center justify-between">
+                <div>
+                  <p className="text-xs font-bold text-white">Status da Presença Web</p>
+                  <p className="text-[10px] text-gray-400">Define o gancho da abordagem no framework 4C</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTestForm(prev => ({ ...prev, semSite: !prev.semSite }))}
+                  className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                    testForm.semSite
+                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
+                      : 'bg-blue-500/20 border-blue-500/40 text-blue-300'
+                  }`}
+                >
+                  {testForm.semSite ? '⚠️ Sem Site (Foco em Venda de Site)' : '🌐 Possui Site Antigo'}
+                </button>
+              </div>
+            </div>
+
+            {/* Ações do Modal */}
+            <div className="pt-3 border-t border-white/10 flex flex-col sm:flex-row items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setShowAddLeadModal(false)}
+                className="w-full sm:w-auto px-4 py-2.5 bg-white/5 hover:bg-white/10 text-gray-300 rounded-xl text-xs font-medium transition-colors"
+              >
+                Cancelar
+              </button>
+
+              <button
+                type="button"
+                disabled={isSavingLead}
+                onClick={() => handleSaveTestLead(false)}
+                className="w-full sm:w-auto px-4 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-purple-600/20 flex items-center justify-center gap-1.5"
+              >
+                {isSavingLead ? <RefreshCcw size={14} className="animate-spin" /> : <Plus size={14} />}
+                <span>Salvar e Selecionar</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={isSavingLead}
+                onClick={() => handleSaveTestLead(true)}
+                className="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-all shadow-lg shadow-emerald-600/30 flex items-center justify-center gap-2"
+              >
+                {isSavingLead ? (
+                  <>
+                    <RefreshCcw size={14} className="animate-spin text-amber-300" />
+                    <span>Processando e Enviando...</span>
+                  </>
+                ) : (
+                  <>
+                    <Zap size={14} className="text-amber-300" />
+                    <span>Salvar e Testar Envio no Zap</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
