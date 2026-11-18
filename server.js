@@ -582,6 +582,423 @@ const userChatSessions = {};
 const userChatState = {};
 const userWhatsappStartTime = {};
 const userWhatsappError = {};
+const recentOutreaches = {};
+
+function cleanNichoHelper(str) {
+  if (!str || str === 'não informado') return 'serviços';
+  return str
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\|.*$/, '')
+    .replace(/,.*$/, '')
+    .trim();
+}
+
+function cleanEmpresaHelper(str) {
+  if (!str || str === 'não informado') return 'sua empresa';
+  return str
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/\s+-\s+.*$/, '')
+    .replace(/\|.*$/, '')
+    .replace(/,.*$/, '')
+    .replace(/\b(ltda|me|epp|eireli|s\/a)\b/gi, '')
+    .trim();
+}
+
+function getLeadDemoLink(lead, publicBaseUrl) {
+  if (lead && (lead.siteHtml || lead.hasSiteHtml || lead.siteStatus === 'SITE_GERADO')) {
+    const base = publicBaseUrl ? publicBaseUrl.replace(/\/+$/, '') : '';
+    return base ? `${base}/preview/${lead.id}` : `http://localhost:5173/preview/${lead.id}`;
+  }
+  if (lead && lead.previewUrl) return lead.previewUrl;
+  return `http://localhost:5173/preview/${lead?.id || 'demo'}`;
+}
+
+function generateFallback4CResponse(text, lead = {}, history = [], publicBaseUrl = '') {
+  const t = (text || '').toLowerCase().trim();
+  const rawName = lead.nome || '';
+  const empresa = cleanEmpresaHelper(rawName);
+  const nicho = cleanNichoHelper(lead.nicho || 'serviços');
+  const demoLink = getLeadDemoLink(lead, publicBaseUrl);
+
+  const hour = new Date().getHours();
+  const saudacaoTempo = hour >= 5 && hour < 12 ? 'Bom dia' : (hour >= 12 && hour < 18 ? 'Boa tarde' : 'Boa noite');
+  
+  let saudacao = saudacaoTempo;
+  if (t.includes('bom dia')) saudacao = 'Bom dia';
+  else if (t.includes('boa tarde')) saudacao = 'Boa tarde';
+  else if (t.includes('boa noite')) saudacao = 'Boa noite';
+  else if (t.startsWith('ola') || t.startsWith('olá') || t.startsWith('oi') || t.startsWith('opa')) saudacao = 'Opa, tudo bem?';
+
+  // Analisa histórico para aplicar a metodologia de 8 etapas (C.C.I.C.D.V.C.R.) sem repetir perguntas, sem enviar link e sem acelerar a venda
+  const assistantMessages = (history || []).filter(m => m.role === 'assistant');
+  const allAssistantText = assistantMessages.map(m => (m.content || '').toLowerCase()).join(' ');
+
+  const hasExplainedConcept = allAssistantText.includes('deu pra entender') || allAssistantText.includes('estrutura personalizada') || allAssistantText.includes('prévia gratuita') || allAssistantText.includes('previa gratuita');
+  const hasAskedOriginDiagnosis = allAssistantText.includes('chega até') || allAssistantText.includes('chegam até') || allAssistantText.includes('indicação ou') || allAssistantText.includes('instagram, indicação');
+  const hasAskedProcessDiagnosis = allAssistantText.includes('organizar tudo tranquilamente') || allAssistantText.includes('usam alguma agenda') || allAssistantText.includes('utilizam alguma agenda') || allAssistantText.includes('utilizam alguma ferramenta') || allAssistantText.includes('marcar um horário');
+  const hasBuiltValue = allAssistantText.includes('uma estrutura assim ajudaria') || allAssistantText.includes('reduzem bastante o tempo') || allAssistantText.includes('facilitaria a rotina');
+  const hasInvitedMeeting = allAssistantText.includes('qual horário seria melhor') || allAssistantText.includes('qual horario seria melhor') || allAssistantText.includes('conversa rápida de 10 a 15 minutos');
+  const hasRequestedHuman = allAssistantText.includes('falar com uma pessoa da equipe') || allAssistantText.includes('atendente humano') || allAssistantText.includes('encaminhar ao responsável');
+
+  // === AGENTE 1: ALPHA VORTEX HUMAN DETECTOR AI (DETECÇÃO DE CHATBOTS, MENUS, AUSÊNCIA E ATENDENTE HUMANO + REGISTRO CRM) ===
+  if (lead && typeof lead === 'object') {
+    lead.ultimaMensagemCliente = text;
+    lead.ultimoContatoAt = new Date().toISOString();
+  }
+  
+  // 0.1 Detecção de Menu Numerado (Situação A)
+  const isMenuBot = (
+    (t.includes('digite 1') || t.includes('1 -') || t.includes('1.') || t.includes('opção 1') || t.includes('escolha uma opção') || t.includes('selecione uma opção') || t.includes('menu de atendimento')) &&
+    (t.includes('2') || t.includes('atendente') || t.includes('suporte') || t.includes('agendamento') || t.includes('comercial') || t.includes('orçamento'))
+  );
+  if (isMenuBot) {
+    if (lead && typeof lead === 'object') {
+      lead.tipoAtendimento = 'Automação provável (Menu)';
+      lead.nivelConfianca = 'alto';
+      lead.possuiMenu = true;
+    }
+    if (hasRequestedHuman) {
+      if (lead && typeof lead === 'object') lead.estadoTransferencia = 'Sem canal humano disponível';
+      return `Gostaria de conversar com um atendente humano sobre um assunto comercial. Existe algum canal ou horário específico para isso? [HANDOFF]`;
+    }
+    const lines = (text || '').split(/\r?\n/);
+    for (const line of lines) {
+      const l = line.toLowerCase();
+      if (l.includes('atendente') || l.includes('humano') || l.includes('comercial') || l.includes('falar com') || l.includes('outros assuntos') || l.includes('recepção') || l.includes('secretaria')) {
+        const matchNum = line.match(/^\s*[*_~]*(\d{1,2})\b/) || line.match(/digite\s*(\d{1,2})\b/i);
+        if (matchNum && matchNum[1]) {
+          if (lead && typeof lead === 'object') {
+            lead.opcaoAtendenteHumano = matchNum[1];
+            lead.estadoTransferencia = 'Transferência solicitada';
+          }
+          return matchNum[1];
+        }
+      }
+    }
+    if (lead && typeof lead === 'object') lead.estadoTransferencia = 'Transferência solicitada';
+    return `Olá! Gostaria de falar com uma pessoa da equipe, por gentileza. Minha solicitação é sobre uma possível parceria comercial. Você consegue me encaminhar ao responsável?`;
+  }
+
+  // 0.15 Detecção de Mensagem Passiva de Boas-Vindas / Ausência do WhatsApp Business (Não responder para não conversar com mensagem de ausência!)
+  const isPassiveAutoGreetingOrAway = (
+    t.includes('seja bem vindo') || t.includes('seja bem-vindo') || t.includes('bem vindo a ') || t.includes('bem-vindo a ') ||
+    t.includes('estamos fechados') || t.includes('fechados no momento') || t.includes('fechado no momento') ||
+    t.includes('respondemos o mais rápido') || t.includes('respondemos o mais rapido') || t.includes('responderemos o mais rápido') ||
+    t.includes('agradece sua mensagem') || t.includes('agradecemos sua mensagem') || t.includes('agradece o seu contato') || t.includes('agradecemos o seu contato') ||
+    t.includes('obrigado por entrar em contato') || t.includes('fora do horário de atendimento') || t.includes('fora do horario de atendimento') ||
+    t.includes('nosso horário de atendimento é') || t.includes('nosso horario de atendimento e') || t.includes('assim que possível responderemos') ||
+    t.includes('em breve um atendente') || t.includes('no momento não estamos atendendo')
+  );
+  const hasRealHumanQuestion = (
+    t.includes('como seria') || t.includes('como funciona') || t.includes('pode explicar') ||
+    t.includes('pode sim') || t.includes('quanto custa') || t.includes('qual o valor') || t.includes('do que se trata')
+  );
+  if (isPassiveAutoGreetingOrAway && !hasRealHumanQuestion) {
+    if (lead && typeof lead === 'object') {
+      lead.tipoAtendimento = 'Automação provável (Boas-vindas / Ausência)';
+      lead.estadoTransferencia = 'Aguardando atendente';
+    }
+    return '[IGNORE_AUTO_MESSAGE]';
+  }
+
+  // 0.2 Detecção de Resposta Automática de Não Entendimento / Ciclo Repetitivo (Situação B & C)
+  if (t.includes('não entendi sua solicitação') || t.includes('nao entendi sua solicitacao') || t.includes('selecione uma das opções abaixo') || t.includes('opção inválida') || t.includes('opcao invalida')) {
+    if (lead && typeof lead === 'object') {
+      lead.tipoAtendimento = 'Automação provável';
+      lead.nivelConfianca = 'alto';
+    }
+    if (hasRequestedHuman) {
+      if (lead && typeof lead === 'object') lead.estadoTransferencia = 'Sem canal humano disponível';
+      return `Gostaria de conversar com um atendente humano sobre um assunto comercial. Existe algum canal ou horário específico para isso? [HANDOFF]`;
+    }
+    if (lead && typeof lead === 'object') lead.estadoTransferencia = 'Transferência solicitada';
+    return `Olá! Gostaria de falar com uma pessoa da equipe, por gentileza. Minha solicitação é sobre uma possível parceria comercial. Você consegue me encaminhar ao responsável?`;
+  }
+
+  // 0.3 Situação E — Atendente informa que não é o responsável
+  if (t.includes('não sou o responsável') || t.includes('nao sou o responsavel') || t.includes('não sou eu que cuido') || t.includes('sou apenas atendente') || t.includes('sou da recepção') || t.includes('não tenho autonomia') || t.includes('falar com o dono') || t.includes('falar com o gerente')) {
+    if (lead && typeof lead === 'object') {
+      lead.tipoAtendimento = 'Atendimento humano provável';
+      lead.estadoTransferencia = 'Aguardando responsável';
+    }
+    return `Sem problema! Você poderia me orientar sobre a melhor forma de encaminhar uma proposta comercial para a pessoa responsável?`;
+  }
+
+  // 0.4 Situação D — Atendente humano assume após triagem
+  if (hasRequestedHuman && (t.includes('como posso ajudar') || t.includes('pois não') || t.includes('pois nao') || t.includes('pode falar') || t.includes('do que se trata'))) {
+    if (lead && typeof lead === 'object') {
+      lead.tipoAtendimento = 'Atendimento híbrido';
+      lead.estadoTransferencia = 'Humano provável';
+    }
+    return `Perfeito! Obrigado pelo retorno. 😁
+---SPLIT---
+Eu sou da ALPHA VORTEX e gostaria de apresentar uma ideia que pode ser interessante para a ${empresa}.
+
+Você é a pessoa responsável por avaliar esse tipo de proposta ou existe alguém mais indicado para conversar?`;
+  }
+
+  if (lead && typeof lead === 'object' && !lead.tipoAtendimento) {
+    lead.tipoAtendimento = 'Atendimento humano provável';
+    lead.estadoTransferencia = 'Contato comercial iniciado';
+  }
+
+  // 1. ETAPA 8 (CONFIRMAÇÃO DE AGENDAMENTO): Somente se já convidamos para a reunião (hasInvitedMeeting) ou se o cliente pedir explicitamente para marcar horário
+  const hasTimePattern = /\b([01]?\d|2[0-3])\s*(h|hs|hrs|horas|:)\b/i.test(t) || /\b(às|as)\s*\d{1,2}\b/i.test(t);
+  const isExplicitScheduleRequest = t.includes('vamos marcar') || t.includes('pode agendar') || t.includes('pode ser às') || t.includes('pode ser as');
+  if (
+    !t.includes('fechados') && !t.includes('fechado no momento') && !t.includes('horário de atendimento') && (
+      isExplicitScheduleRequest ||
+      (hasInvitedMeeting && (
+        hasTimePattern ||
+        t.includes('depois das') || t.includes('antes das') || t.includes('combinado') || t === 'fechado' ||
+        t.includes('de manhã') || t.includes('de manha') || t.includes('pela manhã') || t.includes('pela manha') ||
+        t.includes('à tarde') || t.includes('a tarde') || t.includes('de tarde') || t.includes('à noite') || t.includes('a noite') ||
+        t.includes('meio dia') || t.includes('meio-dia') || t.includes('segunda') || t.includes('terça') || t.includes('terca') ||
+        t.includes('quarta') || t.includes('quinta') || t.includes('sexta') || t.includes('sábado') || t.includes('sabado') ||
+        t.includes('amanhã') || t.includes('amanha') || t.includes('hoje') || t.includes('agora') || /^\d{1,2}$/.test(t)
+      ))
+    )
+  ) {
+    return `Perfeito! Deixei agendado aqui para esse horário. O Vitor da ALPHA VORTEX vai te chamar por aqui no WhatsApp para apresentar a estrutura e alinhar os detalhes. Muito obrigado pela conversa e até lá! [HANDOFF]`;
+  }
+
+  // 2. PREÇO / INVESTIMENTO: O cliente pergunta quanto custa
+  if (
+    t.includes('quanto') || t.includes('valor') || t.includes('preço') || 
+    t.includes('preco') || t.includes('custa') || t.includes('tabela') ||
+    t.includes('orçamento') || t.includes('orcamento') || t.includes('investimento')
+  ) {
+    return `Sobre valores, depende dos recursos que fariam mais sentido para a ${empresa}, mas nossos projetos começam a partir de R$ 800 já com tudo incluso (estrutura personalizada, no ar no Google e suporte), sem mensalidade presa.
+---SPLIT---
+Hoje a prioridade de vocês seria mais captar clientes novos pesquisando no Google ou organizar melhor o agendamento no WhatsApp?`;
+  }
+
+  // 3. ETAPA 8 (CONVITE PARA REUNIÃO - SEM ENVIAR LINK E PERGUNTANDO QUAL HORÁRIO FICA MELHOR):
+  // Quando o cliente já viu o valor (Etapa 6/7) e confirma interesse ("ajudaria sim", "faz sentido", "quero ver", "mostra", "gostei")
+  // Ou quando o cliente pede diretamente para ver como funciona na prática / demonstração
+  if (
+    t.includes('quero ver') || t.includes('mostra') || t.includes('apresenta') || t.includes('reunião') || t.includes('reuniao') ||
+    (hasBuiltValue && (
+      t.includes('ajudaria') || t.includes('facilitaria') || t.includes('faz sentido') || t.includes('com certeza') ||
+      t.includes('sim') || t.includes('claro') || t.includes('quero') || t.includes('gostei') ||
+      t.includes('muito bom') || t.includes('curti') || t.includes('top') || t.includes('legal') || t.includes('bacana') || t.includes('interessante')
+    ))
+  ) {
+    return `Perfeito! Acho que vale muito a pena te mostrar isso funcionando na prática.
+---SPLIT---
+Em uma conversa rápida de 10 a 15 minutos, consigo te apresentar na tela como seria a estrutura para a ${empresa}, explicar o funcionamento e entender quais funcionalidades fariam mais sentido para vocês.
+
+Qual horário seria melhor para você?`;
+  }
+
+  // 4. ETAPA 6 & 7 (CONSTRUÇÃO DE VALOR + CONFIRMAÇÃO DE INTERESSE):
+  // O cliente respondeu como organiza o atendimento hoje (Ex: "pelo WhatsApp", "na agenda", "no caderno", "manual", "tranquilo", "corrido", "planilha")
+  if (
+    hasAskedProcessDiagnosis ||
+    t.includes('agenda') || t.includes('caderno') || t.includes('planilha') ||
+    t.includes('manual') || t.includes('pelo whatsapp') || t.includes('pelo zap') ||
+    t.includes('sozinho') || t.includes('correria') || t.includes('dá trabalho') || t.includes('da trabalho')
+  ) {
+    return `Entendi! Como vocês concentram essa parte no WhatsApp, uma possibilidade bem interessante seria ter uma página exclusiva da ${empresa} onde o próprio cliente já conhece os serviços, tira as dúvidas principais e clica para chamar vocês já decidido.
+---SPLIT---
+Assim, vocês reduzem bastante o tempo gasto trocando várias mensagens no atendimento e passam ainda mais profissionalismo.
+
+Uma estrutura assim ajudaria na rotina de vocês hoje?`;
+  }
+
+  // 5. ETAPA 5.2 (SEGUNDA PERGUNTA DE DIAGNÓSTICO - ATENDIMENTO/ORGANIZAÇÃO):
+  // O cliente respondeu por onde os clientes chegam ("Instagram", "indicação", "Google", "boca a boca", "redes sociais")
+  if (
+    t.includes('indicação') || t.includes('indicacao') || t.includes('boca a boca') ||
+    t.includes('instagram') || t.includes('rede social') || t.includes('redes sociais') ||
+    t.includes('google') || t.includes('pesquisa') || t.includes('anúncio') || t.includes('anuncio')
+  ) {
+    return `Isso é muito positivo! Vocês já têm canais importantes de atração. Minha ideia seria complementar esses canais, facilitando a experiência de quem conhece a ${empresa} e quer contratar ou agendar.
+---SPLIT---
+E quando alguém chama querendo marcar um horário ou pedir um orçamento, vocês conseguem organizar tudo tranquilamente pelo WhatsApp mesmo ou já utilizam alguma agenda/sistema?`;
+  }
+
+  // === BANCO DE 15 OBJEÇÕES ESTRATÉGICAS (ALPHA VORTEX FOLLOW-UP AI — METODOLOGIA E.V.I.D.A.) ===
+
+  // OBJEÇÃO 3 — "NÃO TENHO INTERESSE" / RECUSA CLARA
+  if (t === 'não' || t === 'nao' || t.includes('não tenho interesse') || t.includes('nao tenho interesse') || t.includes('não quero') || t.includes('nao quero') || t.includes('sem interesse') || t.includes('não entre mais em contato')) {
+    return `Tranquilo, agradeço por me responder! Se isso fizer sentido para vocês em outro momento, a ALPHA VORTEX fica à disposição. Sucesso com o negócio! 🤝`;
+  }
+
+  // OBJEÇÃO 1 — "ESTÁ CARO" / "FICOU CARO"
+  if (t.includes('tá caro') || t.includes('ta caro') || t.includes('está caro') || t.includes('esta caro') || t.includes('muito caro') || t.includes('ficou caro') || t.includes('achei caro')) {
+    return `Entendo! E é importante que o investimento faça sentido para a empresa.
+---SPLIT---
+Me conta uma coisa: o que mais pesou para você foi o valor em si ou ainda não ficou claro como a solução ajudaria no dia a dia?`;
+  }
+
+  // OBJEÇÃO 6 — "NÃO TENHO DINHEIRO AGORA" / "ORÇAMENTO APERTADO"
+  if (t.includes('não tenho dinheiro') || t.includes('nao tenho dinheiro') || t.includes('sem dinheiro') || t.includes('orçamento apertado') || t.includes('orcamento apertado') || t.includes('não posso investir') || t.includes('nao posso investir') || t.includes('sem verba')) {
+    return `Entendo perfeitamente. Não quero te apresentar algo que comprometa outras prioridades da empresa.
+---SPLIT---
+Você prefere deixar essa possibilidade para outro momento ou faria sentido conhecer uma versão mais simples, com investimento menor?`;
+  }
+
+  // OBJEÇÃO 7 — "ACHEI OUTRO MAIS BARATO"
+  if (t.includes('mais barato') || t.includes('outro faz por menos') || t.includes('achei mais em conta')) {
+    return `Entendi! Comparar opções é importante mesmo.
+---SPLIT---
+Você chegou a verificar se as duas propostas incluem as mesmas funcionalidades, suporte e condições de entrega? Às vezes a diferença está no que está incluído.`;
+  }
+
+  // OBJEÇÃO 8 — "PRECISO FALAR COM MEU SÓCIO / ESPOSA / GERENTE"
+  if (t.includes('meu sócio') || t.includes('meu socio') || t.includes('minha sócia') || t.includes('minha socia') || t.includes('minha esposa') || t.includes('meu marido') || t.includes('meu gerente') || t.includes('diretoria')) {
+    return `Claro! Faz sentido vocês avaliarem juntos.
+---SPLIT---
+Posso organizar os principais benefícios, funcionalidades e investimento em uma proposta objetiva para facilitar essa conversa. Seria útil?`;
+  }
+
+  // OBJEÇÃO 9 — "JÁ FIZ UM SITE E NÃO TIVE RESULTADO"
+  if (t.includes('não tive resultado') || t.includes('nao tive resultado') || t.includes('não deu resultado') || t.includes('nao deu resultado') || t.includes('já fiz e não funcionou') || t.includes('ja fiz e nao funcionou')) {
+    return `Entendo sua preocupação. Investir em algo e não perceber resultado é frustrante.
+---SPLIT---
+Você lembra se o site chegou a receber visitas ou se a principal dificuldade foi transformar essas visitas em contatos?`;
+  }
+
+  // OBJEÇÃO 10 — "ME CHAMA DEPOIS" / "MÊS QUE VEM" / "ESTOU SEM TEMPO"
+  if (t.includes('me chama depois') || t.includes('chama mês que vem') || t.includes('chama mes que vem') || t.includes('semana que vem') || t.includes('estou sem tempo') || t.includes('to sem tempo') || t.includes('tô sem tempo') || t.includes('depois a gente vê') || t.includes('depois a gente ve') || t.includes('agora não consigo')) {
+    return `Combinado! Para não te incomodar em um momento ruim, prefere que eu retome esse assunto na próxima semana ou no mês que vem?`;
+  }
+
+  // OBJEÇÃO 11 — "COMO SEI QUE VOCÊ VAI ENTREGAR?" / CONFIANÇA
+  if (t.includes('vai entregar') || t.includes('medo de pagar') || t.includes('é confiável') || t.includes('e confiavel') || t.includes('golpe') || t.includes('já tive problema com outro')) {
+    return `É uma preocupação justa. Posso te apresentar como funciona o processo de desenvolvimento, as etapas de aprovação e as condições de entrega.
+---SPLIT---
+Assim você consegue avaliar tudo com mais segurança antes de tomar uma decisão.`;
+  }
+
+  // OBJEÇÃO 12 — "QUAL A GARANTIA DE QUE VOU VENDER MAIS?"
+  if (t.includes('garantia de que vou vender') || t.includes('garantia que vende') || t.includes('garante resultado') || t.includes('certeza que vou vender')) {
+    return `Não seria correto prometer um aumento específico nas vendas. O que consigo desenvolver é uma estrutura para apresentar melhor seus serviços e facilitar o contato com os interessados.
+---SPLIT---
+O resultado comercial também depende de fatores como demanda, divulgação e atendimento.`;
+  }
+
+  // OBJEÇÃO 13 — "ME MANDA A PROPOSTA"
+  if (t.includes('manda a proposta') || t.includes('envia a proposta') || t.includes('mandar uma proposta') || t.includes('proposta por escrito')) {
+    return `Claro! Vou organizar uma proposta com o que está incluído, prazo e investimento.
+---SPLIT---
+Antes, só preciso confirmar uma coisa: a prioridade de vocês é facilitar o atendimento, organizar os agendamentos ou ter uma apresentação profissional dos serviços?`;
+  }
+
+  // OBJEÇÃO 14 — "NÃO QUERO REUNIÃO" / "FALA POR AQUI MESMO"
+  if (t.includes('não quero reunião') || t.includes('nao quero reuniao') || t.includes('sem reunião') || t.includes('sem reuniao') || t.includes('fala por aqui mesmo') || t.includes('explica por aqui mesmo') || t.includes('não consigo entrar em reunião')) {
+    return `Sem problema! Podemos conversar por aqui mesmo.
+---SPLIT---
+Posso te explicar de forma objetiva como funcionaria a solução e, se fizer sentido, enviar uma apresentação para você avaliar no seu tempo.`;
+  }
+
+  // OBJEÇÃO 15 — "NÃO ACREDITO QUE ISSO FUNCIONE"
+  if (t.includes('não acredito que funcione') || t.includes('nao acredito que funcione') || t.includes('será que funciona') || t.includes('sera que funciona') || t.includes('acho que não funciona')) {
+    return `Entendo. É importante ter segurança antes de investir.
+---SPLIT---
+O que mais gera essa dúvida para você: o funcionamento do sistema ou a possibilidade de trazer benefícios reais para o negócio?`;
+  }
+
+  // OBJEÇÃO 2 / CENÁRIO F — "VOU PENSAR" / "VOU ANALISAR"
+  if (t.includes('vou pensar') || t.includes('pensar melhor') || t.includes('depois vejo') || t.includes('vou avaliar') || t.includes('vou analisar')) {
+    return `Claro, sem problema! É uma decisão que merece ser avaliada.
+---SPLIT---
+Só para eu conseguir te orientar melhor: ficou alguma dúvida sobre o funcionamento ou você prefere analisar a proposta com mais calma?`;
+  }
+
+  // OBJEÇÃO 4 — "MEU INSTAGRAM JÁ TRAZ CLIENTES" / "SÓ USO INSTAGRAM"
+  if (t.includes('meu instagram já') || t.includes('meu instagram ja') || t.includes('só uso instagram') || t.includes('so uso instagram') || t.includes('não preciso de site')) {
+    return `Isso é ótimo! Significa que vocês já conseguem atrair clientes por um canal importante.
+---SPLIT---
+A ideia de um site não seria substituir o Instagram, mas complementar o que já funciona, organizando as informações e facilitando o próximo passo de quem tem interesse. Hoje vocês conseguem acompanhar bem os contatos que chegam por lá?`;
+  }
+
+  // OBJEÇÃO 5 / CENÁRIO D — "JÁ TENHO UM SISTEMA / SITE"
+  if (t.includes('já tenho') || t.includes('ja tenho') || t.includes('temos site') || t.includes('já temos') || t.includes('ja temos') || t.includes('uso sistema') || t.includes('temos sistema')) {
+    return `Boa! Então vocês já têm essa parte estruturada.
+---SPLIT---
+Hoje o sistema atende completamente às necessidades de vocês ou existe alguma função que sentem falta?`;
+  }
+
+  // 7. CENÁRIO B (CLIENTE DIZ "INTERESSANTE" / "GOSTEI DA IDEIA" ANTES DO DIAGNÓSTICO)
+  if ((t.includes('interessante') || t.includes('gostei da ideia') || t.includes('legal a ideia')) && !hasAskedProcessDiagnosis) {
+    return `Que bom que achou interessante! 😁 Me conta uma coisa: hoje vocês já utilizam alguma ferramenta para organizar os atendimentos ou fazem tudo pelo WhatsApp?`;
+  }
+
+  // 8. ETAPA 5.1 (PRIMEIRA PERGUNTA DE DIAGNÓSTICO - ORIGEM DOS CLIENTES):
+  // O cliente já ouviu a explicação básica ("deu pra entender") e respondeu "entendi", "explica melhor", "como seria na prática", "sim"
+  if (hasExplainedConcept) {
+    if (t.includes('mais ou menos') || t.includes('não entendi') || t.includes('nao entendi')) {
+      return `Tranquilo! Imagine seus clientes conseguindo conhecer os serviços da ${empresa} no celular e solicitar um agendamento ou orçamento sem você precisar ficar trocando várias mensagens manuais.
+---SPLIT---
+Pra eu te dar um exemplo bem prático dentro da sua rotina: hoje a maioria dos clientes chega até vocês pelo Instagram, por indicação ou pelo Google?`;
+    }
+
+    return `Perfeito! Na prática a gente monta uma estrutura exclusiva para a ${empresa} com apresentação dos serviços e botão direto pro seu WhatsApp, sem você precisar se preocupar com parte técnica.
+---SPLIT---
+Pra eu entender como isso se encaixaria melhor na sua rotina: hoje como os clientes costumam chegar até vocês — mais pelo Instagram, indicação ou pesquisando no Google?`;
+  }
+
+  // 9. CENÁRIO A (CLIENTE PERGUNTA "COMO FUNCIONA?" / "COMO SERIA?" PELA PRIMEIRA VEZ):
+  if (
+    t.includes('como seria') || t.includes('como serie') || t.includes('como e isso') || t.includes('como é isso') ||
+    t.includes('como funciona') || t.includes('como seria feito') || t.includes('como e feito') ||
+    t.includes('como é feito') || t.includes('o que e isso') || t.includes('o que é isso') ||
+    t.includes('me explica') || t.includes('explica melhor') || t.includes('do que se trata') ||
+    t.includes('seu trabalho') || t.includes('o que voces fazem') || t.includes('o que vocês fazem') ||
+    t.includes('como assim')
+  ) {
+    return `${saudacao}! Então, a gente desenvolve uma estrutura personalizada com base no seu negócio.
+---SPLIT---
+A ideia é deixar as pessoas que pesquisam sobre ${nicho} no Google aqui na região terem mais facilidade para acessar o seu site, ver as informações da sua empresa e agendar direto no seu WhatsApp, sem ir pro concorrente.
+
+Deu pra entender mais ou menos?`;
+  }
+
+  // 10. CENÁRIO D (CLIENTE DIZ QUE JÁ TEM UM SISTEMA / SITE)
+  if (t.includes('já tenho') || t.includes('ja tenho') || t.includes('temos site') || t.includes('já temos') || t.includes('ja temos') || t.includes('uso sistema') || t.includes('temos sistema')) {
+    return `Boa! Então vocês já têm essa parte organizada.
+---SPLIT---
+Hoje o sistema atende bem tudo que precisam ou existe algo na rotina de atendimento e captação que vocês gostariam de melhorar?`;
+  }
+
+  // 11. Dúvidas sobre quem é / de onde fala
+  if (
+    t.includes('quem') || t.includes('onde') || t.includes('empresa') || 
+    t.includes('você') || t.includes('voce') || t.includes('qual o seu nome') ||
+    t.includes('de onde é') || t.includes('de onde e')
+  ) {
+    return `Opa! Aqui é o Vitor da ALPHA VORTEX. Estava vendo empresas de ${nicho} na região e acompanhei o perfil da ${empresa}.
+---SPLIT---
+Nós desenvolvemos sites profissionais, sistemas de agendamento e automações para facilitar o atendimento no WhatsApp. Hoje como vocês costumam organizar a chegada de novos clientes por aí?`;
+  }
+
+  // 12. Respostas Afirmativas / Interesse Inicial ("pode sim", "sim", "claro", "pode explicar")
+  if (
+    t.includes('pode') || t.includes('sim') || t.includes('claro') || 
+    t.includes('quero') || t.includes('interesse') || t.includes('opa') ||
+    t.includes('ok') || t.includes('beleza') || t.includes('tranquilo') ||
+    t.includes('com certeza') || t.includes('fala') || t.includes('diga') ||
+    t.includes('gostei') || t.includes('legal') || t.includes('interessante')
+  ) {
+    return `${saudacao}! Então, a gente desenvolve uma estrutura personalizada com base no seu negócio.
+---SPLIT---
+A ideia é deixar as pessoas que pesquisam sobre ${nicho} no Google aqui na região terem mais facilidade para acessar o seu site, ver as informações da sua empresa e agendar direto no seu WhatsApp, sem ir pro concorrente.
+
+Deu pra entender mais ou menos?`;
+  }
+
+  // 13. Recusa / Desinteresse ("não", "não quero", "sem interesse")
+  if (t === 'não' || t === 'nao' || t.includes('não tenho') || t.includes('nao tenho') || t.includes('não quero') || t.includes('nao quero') || t.includes('sem interesse')) {
+    return `Tranquilo, sem problemas! Agradeço muito pela atenção e qualquer coisa que precisarem no futuro estamos à disposição por aqui. Bom trabalho para vocês!`;
+  }
+
+  // 14. Resposta padrão consultiva
+  return `${saudacao}! A gente ajuda empresas de ${nicho} a facilitarem o atendimento e receberem mais clientes prontos para agendar no WhatsApp.
+---SPLIT---
+Hoje a maioria dos clientes de vocês chega pelo Instagram, indicação ou pesquisando no Google?`;
+}
 
 // OPENWA GATEWAY CONFIG (MOTOR BAILEYS VIA WEBSOCKET - ZERO PUPPETEER)
 const OPENWA_URL = process.env.OPENWA_URL || 'http://localhost:2785';
@@ -608,10 +1025,21 @@ async function getOpenWASession() {
 
 async function sendWhatsAppUnified(waUserId, targetNumber, text) {
   let clean = String(targetNumber || '').replace(/\D/g, '');
+  if (clean.startsWith('0') && clean.length >= 11) {
+    clean = clean.substring(1);
+  }
   if (!clean.startsWith('55') && (clean.length === 10 || clean.length === 11)) {
     clean = '55' + clean;
   }
-  const jid = clean + '@c.us';
+  let jid = clean + '@c.us';
+
+  // Registrar em recentOutreaches para o bot saber que abordamos este número e responder ao retorno
+  recentOutreaches[clean] = { sentAt: Date.now(), text, userId: waUserId };
+  if (clean.startsWith('55') && clean.length >= 12) {
+    recentOutreaches[clean.substring(2)] = { sentAt: Date.now(), text, userId: waUserId };
+  }
+  if (!userChatState[waUserId]) userChatState[waUserId] = {};
+  userChatState[waUserId][jid] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
 
   // 1. Tenta envio pelo OpenWA Gateway (Motor Baileys Socket)
   try {
@@ -626,17 +1054,45 @@ async function sendWhatsAppUnified(waUserId, targetNumber, text) {
         body: JSON.stringify({ to: jid, text: text })
       });
       const data = await res.json();
-      if (res.ok) return { success: true, via: 'openwa', data };
+      if (res.ok) return { success: true, via: 'openwa', resolvedJid: jid, data };
       console.warn('[OpenWA Send] Retorno não-ok do OpenWA:', data);
     }
   } catch (err) {
     console.warn('[OpenWA Send] Erro de rede com OpenWA:', err.message);
   }
 
-  // 2. Fallback para cliente local whatsapp-web.js se ativo
+  // 2. Fallback para cliente local whatsapp-web.js se ativo (com resolução oficial de JID / 9º dígito)
   const client = whatsappClients[waUserId];
   if (client && userWhatsappStatus[waUserId] === 'CONNECTED') {
-    return await client.sendMessage(jid, text);
+    let numberDetails = null;
+    try {
+      numberDetails = await client.getNumberId(clean);
+      if (!numberDetails && clean.startsWith('55') && clean.length === 13 && clean[4] === '9') {
+        const without9 = clean.slice(0, 4) + clean.slice(5);
+        numberDetails = await client.getNumberId(without9);
+      } else if (!numberDetails && clean.startsWith('55') && clean.length === 12) {
+        const with9 = clean.slice(0, 4) + '9' + clean.slice(4);
+        numberDetails = await client.getNumberId(with9);
+      }
+    } catch (resolveErr) {
+      console.warn(`[WhatsApp Send] Aviso ao resolver getNumberId para ${clean}:`, resolveErr.message);
+    }
+
+    if (!numberDetails || !numberDetails._serialized) {
+      throw new Error(`Número ${clean} não possui WhatsApp ativo (wid não encontrado)`);
+    }
+
+    const resolvedJid = numberDetails._serialized;
+    const resolvedClean = resolvedJid.replace(/@.*$/, '').replace(/\D/g, '');
+    if (resolvedClean) {
+      recentOutreaches[resolvedClean] = { sentAt: Date.now(), text, userId: waUserId };
+    }
+    userChatState[waUserId][resolvedJid] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+
+    console.log(`[WhatsApp Send] 📤 Enviando mensagem para ${resolvedJid} (original: ${clean})...`);
+    const sentMsg = await client.sendMessage(resolvedJid, text);
+    console.log(`[WhatsApp Send] ✅ Mensagem entregue com sucesso para ${resolvedJid}`);
+    return { success: true, via: 'wwebjs', resolvedJid, sentMsg };
   }
 
   throw new Error('WhatsApp não está conectado. Conecte pelo QR Code antes de enviar.');
@@ -648,7 +1104,26 @@ const autoSendRunning = {};
 const autoSendStats = {};
 
 function getUserConfig(userId) {
-  const user = dbUsers.find(u => u.id === userId);
+  let user = dbUsers.find(u => u.id === userId);
+
+  // Se for user 1 (instância admin compartilhada), herdar configurações do admin que configurou chaves/prompts
+  if (userId === '1' && (!user || !user.config?.openaiApiKey || !user.config?.aiTrainingPrompt)) {
+    const adminWithConfig = dbUsers.find(u => u.role === 'admin' && (u.config?.aiTrainingPrompt || u.config?.openaiApiKey));
+    if (adminWithConfig && adminWithConfig.config) {
+      if (!user) {
+        user = { ...adminWithConfig, id: '1' };
+      } else {
+        user = {
+          ...user,
+          config: {
+            ...adminWithConfig.config,
+            ...user.config
+          }
+        };
+      }
+    }
+  }
+
   if (!user) {
     return {
       groqApiKey: process.env.GROQ_API_KEY || '',
@@ -1160,15 +1635,10 @@ function initUserWhatsApp(userId) {
       const config = getUserConfig(userId);
       if (!config.enableAutoResponder) return;
       
-      const contact = await msg.getContact();
+      const contact = await msg.getContact().catch(() => null);
+      if (contact && contact.isUser === false) return; // Mensagens de sistema
       
-      // REGRA 1 CRÍTICA: SE FOR CONTATO SALVO NA AGENDA DO WHATSAPP, NUNCA RESPONDER AUTOMATICAMENTE!
-      if (contact && (contact.isMyContact || contact.isUser === false)) {
-        console.log(`[BOT] 🛑 Ignorado: Contato pessoal salvo na agenda (${contact.name || contact.pushname || msg.from})`);
-        return;
-      }
-      
-      let incomingPhone = contact.number || msg.from.split('@')[0];
+      let incomingPhone = contact?.number || msg.from.split('@')[0];
       
       if (msg.from.includes('@lid')) {
         try {
@@ -1185,113 +1655,216 @@ function initUserWhatsApp(userId) {
       
       // Validação: número precisa ter ao menos 8 dígitos para evitar falsos positivos
       const cleanIncoming = String(incomingPhone).replace(/\D/g, '');
+      const cleanWithout55 = (cleanIncoming.startsWith('55') && cleanIncoming.length >= 10) ? cleanIncoming.substring(2) : cleanIncoming;
       if (cleanIncoming.length < 8) {
         console.log(`[BOT] Ignorado: Número curto/inválido (${incomingPhone})`);
         return;
       }
       
-      const userLeads = dbLeads.filter(l => l.userId === userId);
-      const leadMatch = userLeads.find(l => isSamePhone(l.whatsapp, incomingPhone));
+      const outreachMatch = recentOutreaches[cleanIncoming] || recentOutreaches[cleanWithout55] || recentOutreaches[msg.from];
+      const userLeads = dbLeads.filter(l => getEffectiveWaUserId(l.userId) === userId || l.userId === userId || !l.userId);
+      let leadMatch = userLeads.find(l => isSamePhone(l.whatsapp, incomingPhone) || isSamePhone(l.telefone, incomingPhone));
       
-      if (!leadMatch) {
-        console.log(`[BOT] Ignorado: ${incomingPhone} não é um lead (Leads no banco: ${userLeads.length})`);
-        return;
-      }
-      
-      const ls = (leadMatch.status || '').toUpperCase();
-      
-      // REGRA 2 CRÍTICA: CLIENTES FECHADOS, VENDIDOS, PERDIDOS OU EM ATENDIMENTO HUMANO NUNCA DEVEM RECEBER RESPOSTA AUTOMÁTICA
-      if (['FECHADO', 'VENDIDO', 'CONVERTIDO', 'PERDIDO', 'CANCELADO', 'DESISTIU', 'HUMAN'].includes(ls)) {
-        console.log(`[BOT] 🛑 Ignorado: Lead ${leadMatch.nome} com status fechado/humano (${ls})`);
+      const hasActiveSession = Boolean(
+        userChatSessions[userId]?.[msg.from] || 
+        userChatState[userId]?.[msg.from] ||
+        (cleanIncoming && userChatSessions[userId]?.[cleanIncoming + '@c.us']) ||
+        (cleanIncoming && userChatState[userId]?.[cleanIncoming + '@c.us'])
+      );
+
+      // REGRA DE PROTEÇÃO DE CONTATOS PESSOAIS:
+      // Se for contato pessoal salvo na agenda (ex: parente, amigo pessoal):
+      // SÓ DEVE RESPONDER SE for um lead cadastrado, se recebeu abordagem recente ou se já tem sessão ativa de teste!
+      const isSavedContact = Boolean(contact && contact.isMyContact);
+      if (isSavedContact && !leadMatch && !outreachMatch && !hasActiveSession) {
+        console.log(`[BOT] 🛑 Ignorado: Contato pessoal salvo na agenda (${contact.name || contact.pushname || msg.from}) sem prospecção/teste ativo.`);
         return;
       }
 
-      // REGRA 3 CRÍTICA: SE O LEAD AINDA É 'NOVO' (NUNCA FOI PROSPECTADO PELO BOT/CAMPANHA) E NÃO TEM SESSÃO ATIVA, NÃO INTERCEPTAR!
-      const hasActiveSession = Boolean(userChatSessions[userId]?.[msg.from] || userChatState[userId]?.[msg.from]);
-      const wasEverContacted = Boolean(leadMatch.contactedAt || leadMatch.campaignSentAt || leadMatch.lastContactAt || ['MENSAGEM_ENVIADA', 'RESPONDIDO', 'EM_ANDAMENTO', 'CONECTADO', 'PROPOSTA_ENVIADA', 'AGUARDANDO_RESPOSTA', 'NEGOCIANDO'].includes(ls));
-      
-      if (!hasActiveSession && !wasEverContacted && (ls === 'NOVO' || !ls)) {
-        console.log(`[BOT] 🛑 Ignorado: Lead ${leadMatch.nome} nunca foi abordado pela campanha (status: ${ls}). Evitando resposta indesejada.`);
+      // Se não for contato salvo na agenda, mas também não estiver em leads nem em abordagens recentes nem sessão ativa:
+      if (!leadMatch && !outreachMatch && !hasActiveSession) {
+        console.log(`[BOT] Ignorado: ${incomingPhone} não é um lead cadastrado nem tem abordagem recente.`);
         return;
       }
+
+      // Se achou abordagem recente ou sessão ativa mas não tinha lead cadastrado, cria lead dinâmico para acompanhamento no CRM
+      if (!leadMatch && (outreachMatch || hasActiveSession)) {
+        leadMatch = {
+          id: 'lead_' + Date.now(),
+          userId: userId,
+          nome: contact?.name || contact?.pushname || `Lead (${incomingPhone})`,
+          whatsapp: incomingPhone,
+          status: 'RESPONDIDO',
+          contactedAt: outreachMatch?.sentAt || Date.now()
+        };
+        dbLeads.push(leadMatch);
+        saveLeads();
+      }
+
+      const ls = (leadMatch?.status || '').toUpperCase();
       
+      // REGRA CRÍTICA: CLIENTES FECHADOS, VENDIDOS, PERDIDOS OU EM ATENDIMENTO HUMANO NUNCA DEVEM RECEBER RESPOSTA AUTOMÁTICA
+      if (['FECHADO', 'VENDIDO', 'CONVERTIDO', 'PERDIDO', 'CANCELADO', 'DESISTIU'].includes(ls)) {
+        console.log(`[BOT] 🛑 Ignorado: Lead ${leadMatch.nome} com status fechado/cancelado (${ls})`);
+        return;
+      }
+
+      if (userChatState[userId]?.[msg.from]?.mode === 'HUMAN') {
+        console.log(`[BOT] 🛑 Ignorado: Conversa com ${incomingPhone} está em modo HUMANO`);
+        return;
+      }
+
       // Atualiza status do lead se estiver em prospecção ativa
-      if (!['FECHADO', 'VENDIDO', 'CONVERTIDO', 'NEGOCIANDO'].includes(ls)) {
+      if (leadMatch && !['FECHADO', 'VENDIDO', 'CONVERTIDO', 'NEGOCIANDO'].includes(ls)) {
         leadMatch.status = 'RESPONDIDO';
         saveLeads();
       }
 
-      console.log(`[BOT] Passou pelos filtros! Respondendo a ${incomingPhone} (${leadMatch.nome})...`);
+      console.log(`[BOT] 🚀 Passou pelos filtros! Agrupando mensagem de ${incomingPhone} (${leadMatch?.nome || 'Lead'})...`);
 
-      if (!userChatState[userId]) userChatState[userId] = {};
-      if (!userChatState[userId][msg.from]) {
-        userChatState[userId][msg.from] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'user', followUpCount: 0 };
-      } else {
-        userChatState[userId][msg.from].lastActivity = Date.now();
-        userChatState[userId][msg.from].lastSender = 'user';
+      const chatKey = msg.from;
+      const phoneKey = cleanIncoming ? (cleanIncoming + '@c.us') : null;
+      const bufferKey = `${userId}_${phoneKey || chatKey}`;
+
+      if (!global.pendingChatBuffers) global.pendingChatBuffers = {};
+      if (!global.pendingChatBuffers[bufferKey]) {
+        global.pendingChatBuffers[bufferKey] = { messages: [], timer: null, lastMsg: msg };
+      }
+      global.pendingChatBuffers[bufferKey].messages.push(msg.body);
+      global.pendingChatBuffers[bufferKey].lastMsg = msg;
+
+      if (global.pendingChatBuffers[bufferKey].timer) {
+        clearTimeout(global.pendingChatBuffers[bufferKey].timer);
       }
 
-      if (userChatState[userId][msg.from].mode === 'HUMAN') {
-        return;
-      }
+      // Aguarda 3.8 segundos para agrupar múltiplas mensagens enviadas em sequência pelo mesmo contato
+      global.pendingChatBuffers[bufferKey].timer = setTimeout(async () => {
+        try {
+          const buffered = global.pendingChatBuffers[bufferKey];
+          delete global.pendingChatBuffers[bufferKey];
+          if (!buffered || !buffered.messages.length) return;
 
-      // Identidade estrita: VITOR (Consultor Comercial da ALPHA STUDIO)
-      const user = dbUsers.find(u => u.id === userId);
-      const rawUserName = (user?.username || 'Vitor').trim();
-      const userName = rawUserName.split(' ')[0] || 'Vitor';
-      const formattedUserName = userName.charAt(0).toUpperCase() + userName.slice(1).toLowerCase();
+          const combinedText = buffered.messages.join('\n').trim();
+          const targetMsg = buffered.lastMsg;
 
-      const publicBaseUrl = process.env.PUBLIC_URL || process.env.APP_URL || (config.hostgatorDomain ? `https://${config.hostgatorDomain}` : '');
-      const baseSystemPrompt = buildAlphaStudioPrompt(leadMatch, user, publicBaseUrl, config.aiTrainingPrompt);
+          if (!userChatState[userId]) userChatState[userId] = {};
+          const currentState = userChatState[userId][chatKey] || (phoneKey ? userChatState[userId][phoneKey] : null) || { mode: 'BOT', lastActivity: Date.now(), lastSender: 'user', followUpCount: 0 };
+          if (currentState.mode === 'HUMAN') return;
+          currentState.lastActivity = Date.now();
+          currentState.lastSender = 'user';
+          userChatState[userId][chatKey] = currentState;
+          if (phoneKey) userChatState[userId][phoneKey] = currentState;
 
-      if (!userChatSessions[userId][msg.from]) {
-        userChatSessions[userId][msg.from] = [{ role: "system", content: baseSystemPrompt }];
-      } else {
-        userChatSessions[userId][msg.from][0] = { role: "system", content: baseSystemPrompt };
-      }
-      userChatSessions[userId][msg.from].push({ role: "user", content: msg.body });
-      if (userChatSessions[userId][msg.from].length > 15) {
-        userChatSessions[userId][msg.from] = [userChatSessions[userId][msg.from][0], ...userChatSessions[userId][msg.from].slice(-10)];
-      }
-      
-      
-      let chat = null;
-      // try { chat = await msg.getChat(); } catch (e) {} // Removido porque está travando infinitamente no whatsapp-web.js para contas @lid
+          const user = dbUsers.find(u => u.id === userId) || dbUsers.find(u => u.role === 'admin');
+          const publicBaseUrl = process.env.PUBLIC_URL || process.env.APP_URL || (config.hostgatorDomain ? `https://${config.hostgatorDomain}` : '');
+          const baseSystemPrompt = buildAlphaStudioPrompt(leadMatch || {}, user, publicBaseUrl, config.aiTrainingPrompt);
 
-      console.log(`[BOT] Solicitando resposta da IA (ALPHA STUDIO)...`);
-      const completion = await createAiCompletion(userId, {
-        messages: userChatSessions[userId][msg.from],
-        temperature: 0.7,
-        max_tokens: 280
-      });
-      const reply = completion.choices[0].message.content;
-      console.log(`[BOT] IA Respondeu: ${reply}`);
+          if (!userChatSessions[userId]) userChatSessions[userId] = {};
+          let currentSession = userChatSessions[userId][chatKey] || (phoneKey ? userChatSessions[userId][phoneKey] : null);
+          if (!currentSession) {
+            currentSession = [{ role: "system", content: baseSystemPrompt }];
+          } else {
+            currentSession[0] = { role: "system", content: baseSystemPrompt };
+          }
+          userChatSessions[userId][chatKey] = currentSession;
+          if (phoneKey) userChatSessions[userId][phoneKey] = currentSession;
 
-      if (reply.includes('[HANDOFF]')) {
-        const cleanReply = reply.replace(/\[HANDOFF\]/g, '').trim();
-        userChatState[userId][msg.from] = { mode: 'HUMAN' };
-        
-        if (cleanReply) {
-          // try { if (chat) await chat.sendStateTyping(); } catch(e) {}
-          await new Promise(r => setTimeout(r, Math.min(cleanReply.length * 50, 4000)));
-          await msg.reply(cleanReply);
-          userChatSessions[userId][msg.from].push({ role: "assistant", content: cleanReply });
-          userChatState[userId][msg.from].lastActivity = Date.now();
-          userChatState[userId][msg.from].lastSender = 'bot';
+          // Verifica primeiro pelo HUMAN DETECTOR AI se é apenas mensagem passiva de boas-vindas/ausência
+          const preCheck = generateFallback4CResponse(combinedText, leadMatch || {}, currentSession, publicBaseUrl);
+          if (preCheck === '[IGNORE_AUTO_MESSAGE]') {
+            console.log(`[HUMAN DETECTOR AI] ⏸️ Mensagem automática de boas-vindas/ausência ignorada de ${incomingPhone} ("${combinedText.substring(0, 60)}..."). Aguardando atendente humano responder à nossa abordagem.`);
+            saveLeads();
+            return;
+          }
+
+          currentSession.push({ role: "user", content: combinedText });
+          if (currentSession.length > 15) {
+            currentSession = [currentSession[0], ...currentSession.slice(-10)];
+            userChatSessions[userId][chatKey] = currentSession;
+            if (phoneKey) userChatSessions[userId][phoneKey] = currentSession;
+          }
+
+          console.log(`[BOT] Solicitando resposta da IA (ALPHA VORTEX FOLLOW-UP AI)...`);
+          let reply = '';
+          try {
+            const completion = await createAiCompletion(userId, {
+              messages: currentSession,
+              temperature: 0.7,
+              max_tokens: 280
+            });
+            if (completion && completion.choices && completion.choices[0] && completion.choices[0].message) {
+              reply = completion.choices[0].message.content || '';
+              console.log(`[BOT] IA Respondeu: ${reply}`);
+            }
+          } catch (aiErr) {
+            console.warn(`[BOT] ⚠️ API de IA indisponível (${aiErr.message}). Acionando motor de resposta ALPHA VORTEX imediato...`);
+          }
+
+          if (!reply || reply.trim() === '') {
+            reply = preCheck;
+            console.log(`[BOT] ✅ Resposta Humana gerada com sucesso: "${reply.substring(0, 80)}..."`);
+          }
+
+          if (!reply || reply === '[IGNORE_AUTO_MESSAGE]') return;
+
+          async function sendHumanMessage(rawText) {
+            if (!rawText) return;
+            const cleanForState = rawText.replace(/\[HANDOFF\]/g, '').replace(/---SPLIT---/g, '\n\n').trim();
+            const parts = rawText.split(/\n?---SPLIT---\n?/).map(p => p.trim()).filter(Boolean);
+            
+            for (let i = 0; i < parts.length; i++) {
+              const part = parts[i].replace(/\[HANDOFF\]/g, '').trim();
+              if (!part) continue;
+              
+              const typingTime = Math.min(Math.max(part.length * 24, 1400), 3400);
+              try {
+                const chat = await Promise.race([
+                  targetMsg.getChat(),
+                  new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 500))
+                ]);
+                if (chat && typeof chat.sendStateTyping === 'function') {
+                  await chat.sendStateTyping();
+                }
+              } catch(e) {}
+              
+              await new Promise(r => setTimeout(r, typingTime));
+              await client.sendMessage(targetMsg.from, part);
+              
+              if (i < parts.length - 1) {
+                await new Promise(r => setTimeout(r, 650));
+              }
+            }
+            
+            currentSession.push({ role: "assistant", content: cleanForState });
+            userChatState[userId][chatKey].lastActivity = Date.now();
+            userChatState[userId][chatKey].lastSender = 'bot';
+            if (phoneKey && userChatState[userId][phoneKey]) {
+              userChatState[userId][phoneKey].lastActivity = Date.now();
+              userChatState[userId][phoneKey].lastSender = 'bot';
+            }
+            saveLeads();
+          }
+
+          if (reply.includes('[HANDOFF]')) {
+            userChatState[userId][chatKey] = { mode: 'HUMAN', lastActivity: Date.now() };
+            if (phoneKey) userChatState[userId][phoneKey] = userChatState[userId][chatKey];
+            await sendHumanMessage(reply);
+            
+            try {
+              const myNumber = client.info?.wid?._serialized;
+              if (myNumber) {
+                await client.sendMessage(myNumber, `🚨 *ALERTA DE TRANSBORDO ALPHA VORTEX* 🚨\nO lead *${leadMatch?.nome || targetMsg.from.replace('@c.us', '')}* quer fechar/agendar uma chamada!\n\nAssuma a conversa.`);
+              }
+            } catch (e) {}
+            return;
+          }
+
+          await sendHumanMessage(reply);
+          console.log(`[BOT] ✅ Resposta humana enviada com sucesso para ${incomingPhone}`);
+        } catch (innerErr) {
+          console.error('[Bot Debounce Error]', innerErr);
         }
-        
-        const myNumber = client.info.wid._serialized;
-        await client.sendMessage(myNumber, `🚨 *ALERTA DE TRANSBORDO ALPHA STUDIO* 🚨\nO lead *${leadMatch.nome || msg.from.replace('@c.us', '')}* quer fechar/saber detalhes/falar com o responsável!\n\nAssuma a conversa.`);
-        return;
-      }
-
-      // try { if (chat) await chat.sendStateTyping(); } catch(e) {}
-      await new Promise(r => setTimeout(r, Math.min(reply.length * 50, 4000)));
-
-      userChatSessions[userId][msg.from].push({ role: "assistant", content: reply });
-      await msg.reply(reply);
-      userChatState[userId][msg.from].lastActivity = Date.now();
-      userChatState[userId][msg.from].lastSender = 'bot';
+      }, 3800);
     } catch (error) {
       console.error('[Bot Error]', error);
     }
@@ -1309,6 +1882,12 @@ function initUserWhatsApp(userId) {
       killZombieChromeForUser(userId);
       releasePuppeteerLocks(userId);
       userWhatsappError[userId] = null;
+      setTimeout(() => {
+        if (!whatsappClients[userId] && userWhatsappStatus[userId] !== 'CONNECTED') {
+          console.log(`[WhatsApp ${userId}] Retentando inicialização limpa após limpeza de travas...`);
+          initUserWhatsApp(userId);
+        }
+      }, 2000);
     } else {
       userWhatsappError[userId] = errMsg;
     }
@@ -2783,63 +3362,40 @@ app.post('/api/leads/clean', checkTrialActive, async (req, res) => {
   res.json({ success: true, removed: initial - valid.length, total: valid.length });
 });
 
-// Limpeza inteligente sem quebrar palavras compostas com hífen (ex: Lava-rápido, Pós-venda)
-function cleanNichoHelper(str) {
-  if (!str || str === 'não informado') return 'serviços';
-  return str
-    .replace(/\s+-\s+.*$/, '')
-    .replace(/\|.*$/, '')
-    .replace(/,.*$/, '')
-    .trim();
-}
-
-function cleanEmpresaHelper(str) {
-  if (!str || str === 'não informado') return 'sua empresa';
-  return str
-    .replace(/\s*\([^)]*\)/g, '')
-    .replace(/\s+-\s+.*$/, '')
-    .replace(/\|.*$/, '')
-    .replace(/,.*$/, '')
-    .replace(/\b(ltda|me|epp|eireli|s\/a)\b/gi, '')
-    .trim();
-}
-
 function buildDefault4cMessage(lead, offerType = 'site', salesperson = 'Vitor Batista', angle = 'auto') {
   const empresa = cleanEmpresaHelper(lead.nome);
-  const nicho = cleanNichoHelper(lead.nicho);
-  const cidade = (lead.cidade && lead.cidade !== 'não informado') ? lead.cidade.split(/[,|\-]/)[0].trim() : 'aqui';
-  const rating = lead.rating || lead.estrelas || '';
-  const reviews = lead.reviewsCount || lead.avaliacoes || '';
-  const hasSite = Boolean(lead.siteUrl && !lead.semSite);
-  const saudacoes = ['Oi', 'Olá', 'Opa, tudo bem?', 'Tudo bem?'];
-  const saudacao = saudacoes[Math.floor(Math.random() * saudacoes.length)];
+  const nicho = cleanNichoHelper(lead.nicho).toLowerCase();
+  const rawCidade = (lead.cidade && lead.cidade !== 'não informado') ? lead.cidade.split(/[,|\-]/)[0].trim() : 'sua região';
+  const cidade = rawCidade === 'sua região' ? rawCidade : rawCidade.replace(/\b\w+/g, w => ['de', 'da', 'do', 'das', 'dos'].includes(w.toLowerCase()) ? w.toLowerCase() : w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
+  const saudacoes = ['Oi', 'Olá', 'Opa', 'Tudo bem?'];
+  const saudacaoRaw = saudacoes[Math.floor(Math.random() * saudacoes.length)];
+  const saudacao = saudacaoRaw.endsWith('?') ? saudacaoRaw : `${saudacaoRaw}!`;
 
   if (offerType === 'sistema') {
     const templates = [
-      `${saudacao}! Vi a ${empresa} no Google${rating ? ` e parabéns pelas avaliações (nota ${rating})` : ''}. Sei que no nicho de ${nicho} cuidar de agendamentos e responder clientes toma muito tempo da rotina. Montei uma demonstração de como um sistema automático no celular organiza os horários e zera faltas. Posso te mandar uma prévia de 30s?`,
-      `${saudacao}! Acompanhei o trabalho da ${empresa} aqui em ${cidade}. Vocês ainda usam caderno ou WhatsApp manual para agendar clientes? Desenhei um modelo de agendamento automático feito sob medida para vocês. Quer dar uma olhada de 1 min?`,
-      `${saudacao}! Falando direto com o responsável da ${empresa}? Vi que vocês têm excelente movimento em ${cidade}. Estruturei uma solução de gestão e confirmação automática de clientes que economiza horas da sua equipe. Posso te enviar um teste rápido no Zap?`
+      `${saudacao} Estava olhando o perfil da ${empresa} no Google aqui em ${cidade} e vi que vocês têm um movimento excelente. No nicho de ${nicho}, sei que atender clientes e organizar horários no WhatsApp ou no papel toma um tempo enorme da rotina. Posso te explicar rapidinho por aqui como seria um sistema automático que organiza os agendamentos e zera faltas pra vocês?`,
+      `${saudacao} Vi o trabalho da ${empresa} aqui em ${cidade}. Reparei numa oportunidade bem prática que estabelecimentos de ${nicho} estão usando para receber agendamentos automáticos 24h pelo celular, sem perder clientes na correria do dia a dia. Posso te mandar uma mensagem rápida de 30 segundos explicando como seria esse trabalho pra vocês?`,
+      `${saudacao} Falando com a gerência da ${empresa}? Acompanhei a presença de vocês em ${cidade} e achei o trabalho impecável. Desenvolvemos uma estrutura de gestão e agendamento que economiza horas da rotina em ${nicho}. Quer que eu te conte como funcionaria isso na prática em 1 minutinho por aqui?`
     ];
     return templates[Math.floor(Math.random() * templates.length)];
   }
 
   if (offerType === 'automacao') {
     const templates = [
-      `${saudacao}! Vi a ${empresa} no Google e achei o trabalho excelente. No segmento de ${nicho}, muitos clientes mandam mensagem à noite ou no final de semana e desistem se ninguém responder na hora. Montei uma simulação de atendente com IA que responde em 3 segundos no WhatsApp 24h. Posso te mostrar como funciona?`,
-      `${saudacao}! Vi a ótima presença da ${empresa} em ${cidade}. Já pensaram em ter um assistente no WhatsApp que faz a triagem de orçamentos e responde clientes na hora, sem deixar ninguém esperando? Preparei uma prévia prática. Posso te enviar?`,
-      `${saudacao}! Parabéns pelas avaliações da ${empresa}${rating ? ` (nota ${rating})` : ''}. Criei uma automação inteligente pensada para ${nicho} que qualifica leads e agenda atendimentos direto no Zap. Posso te mandar um vídeo de 30s mostrando na prática?`
+      `${saudacao} Encontrei a ${empresa} no Google aqui em ${cidade} e achei o trabalho de vocês de altíssimo nível. No segmento de ${nicho}, muita gente manda mensagem à noite ou no final de semana e desiste se não tiver resposta na hora. Posso te explicar em 30 segundos por aqui como seria uma automação inteligente atendendo e tirando dúvidas no seu WhatsApp 24 horas?`,
+      `${saudacao} Falando com a equipe da ${empresa}? Vi a ótima avaliação de vocês no Google em ${cidade}. Existe uma estratégia bem prática que negócios de ${nicho} estão usando para responder orçamentos e dúvidas no WhatsApp em menos de 5 segundos, sem deixar ninguém esperando. Posso te mandar uma explicação rápida de 1 minutinho sobre como seria esse trabalho?`,
+      `${saudacao} Vi o perfil da ${empresa} no Google aqui em ${cidade}. Notei que vocês têm uma procura muito boa na região e alguns estabelecimentos estão aplicando um atendente automático pra filtrar pedidos e agendar no WhatsApp. Posso te explicar rapidinho por aqui como funciona esse formato?`
     ];
     return templates[Math.floor(Math.random() * templates.length)];
   }
 
   // Padrão: Site Profissional & Google
-  if (rating && parseFloat(rating) >= 4.0) {
-    return `${saudacao}! Vi a excelente reputação da ${empresa} no Google (${reviews ? `${reviews} avaliações e ` : ''}nota ${rating}). Notei que vocês ainda não têm um site profissional próprio para converter quem pesquisa por ${nicho} em ${cidade} direto pro WhatsApp. Preparei uma prévia rápida no celular sem compromisso. Posso te enviar?`;
-  } else if (!hasSite) {
-    return `${saudacao}! Vi o trabalho da ${empresa} aqui em ${cidade}. Percebi que quando alguém pesquisa por ${nicho} no Google pelo celular, não encontra uma página oficial de vocês com botão direto pro WhatsApp. Montei uma demonstração de como ficaria em 1 min. Quer dar uma olhada?`;
-  } else {
-    return `${saudacao}! Encontrei a ${empresa} no Google. Notei que a presença online de vocês em ${cidade} tem grande potencial de captar novos clientes todos os dias. Desenvolvi uma prévia moderna e rápida de site sob medida para ${nicho}. Posso te mandar um print de demonstração?`;
-  }
+  const siteTemplates = [
+    `${saudacao} Estava dando uma olhada em ${nicho} aqui de ${cidade} e encontrei o perfil da ${empresa} no Google. Notei um detalhe bem interessante que alguns negócios da região estão usando pra transformar quem pesquisa no celular direto em clientes agendando no WhatsApp. Como vi que vocês já têm um trabalho muito bacana, posso te explicar rapidinho por aqui como seria essa ideia pro seu negócio?`,
+    `${saudacao} Vi o perfil da ${empresa} no Google aqui em ${cidade}. Percebi uma oportunidade bem prática que estabelecimentos de ${nicho} estão aplicando para captar quem busca na região e direcionar direto pro WhatsApp, sem perder contatos pro concorrente. Posso te mandar uma mensagem rápida de 30 segundos explicando como seria esse trabalho pra vocês?`,
+    `${saudacao} Falando com o responsável da ${empresa}? Estava analisando a presença digital de ${nicho} em ${cidade} e vi que vocês têm uma excelente reputação no Google. Reparei num detalhe simples que pode aumentar bastante as mensagens de novos clientes que chegam no seu WhatsApp todos os dias. Quer que eu te conte como funcionaria isso na prática em 1 minutinho por aqui?`
+  ];
+  return siteTemplates[Math.floor(Math.random() * siteTemplates.length)];
 }
 
 async function generatePersonalizedMessageForLead(userId, lead, offerType = 'site', angle = 'auto', salesperson = 'Vitor Batista') {
@@ -2874,30 +3430,29 @@ async function generatePersonalizedMessageForLead(userId, lead, offerType = 'sit
 
   const selectedOffer = offerDescriptions[offerType] || offerDescriptions.site;
 
-  const prompt = `Você é um SDR B2B de altíssima conversão no WhatsApp (Framework 4C - 2026).
-Crie UMA ÚNICA mensagem curta, ultra-personalizada e 100% humana para enviar no primeiro contato para o seguinte estabelecimento específico:
+  const prompt = `Você é um SDR B2B consultivo, 100% humano, natural e de altíssima conversão no WhatsApp.
+Crie UMA ÚNICA mensagem curta, ultra-personalizada e autêntica para enviar no primeiro contato para o seguinte estabelecimento:
 
 DADOS REAIS DO ESTABELECIMENTO:
 - Nome da Empresa: "${empresa}"
 - Nicho / Atuação: "${nicho}"
 - Cidade / Região: "${cidade}"
-- Avaliações Google Maps: ${rating ? `Nota ${rating}` : 'Bem avaliado'} ${reviews ? `(${reviews} avaliações)` : ''}
-- Presença Web: ${hasSite ? 'Possui site comum' : 'Não tem site próprio cadastrado'}
+- Reputação Google: ${rating ? `Excelente reputação no Google Maps (${rating} estrelas)` : 'Bem avaliado na região'}
+- Presença Web: ${hasSite ? 'Possui site comum' : 'Ainda não tem site próprio moderno com botão pro WhatsApp'}
 
 OFERTA COMERCIAL QUE VOCÊ ESTÁ OFERECENDO: ${selectedOffer.name} (${selectedOffer.focus})
-REMETENTE: "${salesperson || 'Especialista'}"
+REMETENTE: "${salesperson || 'Vitor Batista'}"
 ÂNGULO DESEJADO: "${angle || 'auto'}"
 
-ESTRUTURA OBRIGATÓRIA (FRAMEWORK 4C):
-1. CONTEXTO: Citar nominalmente a "${empresa}" e algo específico dela (ex: nicho na cidade ou avaliações no Google).
-2. INTERESSE: Despertar curiosidade prática sobre a solução em 1 linha, sem enrolação.
-3. CONEXÃO: Conectar ao ganho real (captar mais clientes locais ou economizar tempo da rotina).
-4. CTA: Terminar com uma pergunta curta pedindo permissão para mandar uma prévia/demonstração rápida de 30 a 60 segundos (ex: "Posso te mandar uma prévia rápida no Zap?").
+ESTRUTURA OBRIGATÓRIA DA MENSAGEM (4C HUMANIZADO):
+1. CONTEXTO: Comece com uma saudação natural (ex: "Oi!", "Olá, tudo bem?") e mencione com naturalidade que estava vendo estabelecimentos de "${nicho}" em "${cidade}" e encontrou a "${empresa}" no Google. NUNCA cite estatísticas numéricas frias como "(38 avaliações e nota 4.9)", pois isso soa como robô/extrator automático na hora. Fale como uma pessoa real da região!
+2. CURIOSIDADE & CONEXÃO: Elogie com sinceridade o bom trabalho/movimento da empresa e crie curiosidade citando uma oportunidade prática que estabelecimentos de "${nicho}" estão aplicando para transformar quem pesquisa no Google pelo celular em novos agendamentos e clientes direto no WhatsApp, sem perder contatos pro concorrente.
+3. CTA PARA EXPLICAR O TRABALHO: Termine OBRIGATORIAMENTE com uma pergunta curta, gentil e educada pedindo permissão para explicar como seria o trabalho de forma rápida (ex: "Posso te explicar rapidinho por aqui como seria essa ideia pro seu negócio?", "Posso te mandar uma mensagem rápida de 30 segundos explicando como seria esse trabalho pra vocês?", "Quer que eu te conte como funcionaria isso na prática em 1 minutinho por aqui?").
 
 REGRAS INEGOCIÁVEIS:
-- Máximo de 2 a 4 frases curtas (estilo mensagem real de WhatsApp digitada no celular).
-- NÃO pareça um robô, anúncio institucional ou spam de marketing.
-- NUNCA mencione preços, valores em R$ ou condições comerciais na primeira mensagem.
+- Máximo de 2 a 4 frases curtas (estilo mensagem real de WhatsApp digitada no celular, cerca de 45 a 65 palavras).
+- NÃO pareça um robô, anúncio publicitário, marketing em massa ou vendedor chato.
+- NUNCA mencione preços, valores em R$, PDF ou proposta comercial na primeira mensagem.
 - Retorne EXCLUSIVAMENTE o texto puro da mensagem que será enviada no WhatsApp. Sem aspas, sem introdução e sem explicações.`;
 
   try {
@@ -3013,36 +3568,49 @@ async function startAutoSendLoop(userId) {
     if (!pending) { await new Promise(r => setTimeout(r, 30000)); continue; }
     if (userWhatsappStatus[waUserId] !== 'CONNECTED') { await new Promise(r => setTimeout(r, 15000)); continue; }
     
-    let number = String(pending.whatsapp).replace(/\D/g, '');
+    let number = String(pending.whatsapp || pending.telefone || '').replace(/\D/g, '');
     if (number.length <= 5) { pending.messageSent = true; pending.messageStatus = 'SEM_WHATSAPP'; saveLeads(); autoSendStats[userId].skipped++; continue; }
     if (number.startsWith('0') && number.length >= 11) number = number.substring(1);
     if (number.length === 10 || number.length === 11) number = '55' + number;
     
     try {
-      const userTemplates = campaignTemplates.filter(t => t.userId === userId);
-      let tpls = userTemplates.map(t => t.content || t.text).filter(Boolean);
-      if(!tpls.length) tpls = ['{saudacao}, tudo bem? {emoji_oi}\n\n{vi} a {empresa} {tempo} e achei bem interessante o trabalho de vocês.\n\nPercebi que vocês ainda não têm um sistema profissional pra converter mais clientes pelo Google.\n\nConsigo montar uma prévia sem compromisso com a identidade de vocês. Posso te mostrar como ficaria?'];
-      const msg = humanizeMessage(tpls[Math.floor(Math.random()*tpls.length)], pending);
+      let msg = pending.personalizedMessage || pending.customMessage;
+      if (!msg || !msg.trim()) {
+        try {
+          msg = await generatePersonalizedMessageForLead(userId, pending, 'site', 'auto', 'Vitor Batista');
+        } catch (genErr) {
+          msg = buildDefault4cMessage(pending, 'site', 'Vitor Batista', 'auto');
+        }
+      }
       
       await new Promise(r => setTimeout(r, Math.random() * 3000 + 2000));
-      await sendWhatsAppUnified(waUserId, number, msg);
+      const sendRes = await sendWhatsAppUnified(waUserId, number, msg);
       
       const targetSerialized = number.includes('@') ? number : (number + '@c.us');
+      const resolvedJid = sendRes?.resolvedJid || targetSerialized;
+      const user = dbUsers.find(u => u.id === userId) || dbUsers.find(u => u.role === 'admin');
+      const config = getUserConfig(userId);
+      const publicBaseUrl = process.env.PUBLIC_URL || process.env.APP_URL || (config.hostgatorDomain ? `https://${config.hostgatorDomain}` : '');
+      const baseSystemPrompt = buildAlphaStudioPrompt(pending, user, publicBaseUrl, config.aiTrainingPrompt);
+
       if (!userChatSessions[waUserId]) userChatSessions[waUserId] = {};
       if (!userChatSessions[waUserId][targetSerialized]) {
-        userChatSessions[waUserId][targetSerialized] = [{
-          role: "system",
-          content: `Você é um SDR. Qualifique o lead de forma curta e natural. Lead: ${pending.nome || 'Não informado'} - ${pending.nicho || 'Não informado'}. REGRA IMPORTANTE: Se a mensagem do lead parecer um robô de autoatendimento com menu numérico (ex: "Digite 1 para X"), responda APENAS com o DÍGITO correspondente à opção (ex: 1, 2 ou 3) que leva ao setor comercial, atendimento ou gerência. Se for mensagem de ausência, mande uma abordagem amigável pedindo para falar com o responsável.`
-        }];
+        userChatSessions[waUserId][targetSerialized] = [{ role: "system", content: baseSystemPrompt }];
       }
       userChatSessions[waUserId][targetSerialized].push({ role: "assistant", content: msg });
+      if (resolvedJid !== targetSerialized) {
+        userChatSessions[waUserId][resolvedJid] = userChatSessions[waUserId][targetSerialized];
+      }
       
       if (!userChatState[waUserId]) userChatState[waUserId] = {};
-      userChatState[waUserId][targetSerialized] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+      const stateObj = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+      userChatState[waUserId][targetSerialized] = stateObj;
+      if (resolvedJid !== targetSerialized) {
+        userChatState[waUserId][resolvedJid] = stateObj;
+      }
       
       pending.messageSent = true; pending.messageSentAt = new Date().toISOString(); pending.messageStatus = 'ENVIADO'; pending.status = 'CHAMADO'; pending.lastInteraction = pending.messageSentAt; saveLeads();
       autoSendStats[userId].sent++; autoSendStats[userId].lastSentAt = pending.messageSentAt; autoSendStats[userId].lastLeadName = pending.nome;
-      // Increment daily message count for trial users
       const autoSendUser = dbUsers.find(u => u.id === userId);
       if (autoSendUser && autoSendUser.plan && autoSendUser.plan.usage) { autoSendUser.plan.usage.messagesToday++; saveUsers(); }
       batchCount++;
@@ -3055,11 +3623,13 @@ async function startAutoSendLoop(userId) {
       }
     } catch(e) {
       console.error("ERRO NO LOOP DE AUTO SEND PARA O NÚMERO " + number + ":", e.message);
-      if (e.message && e.message.includes('wid')) {
-        pending.messageSent = true; pending.messageStatus = 'ERRO'; saveLeads(); 
+      if (e.message && (e.message.includes('wid') || e.message.includes('não possui WhatsApp'))) {
+        pending.messageSent = true; pending.messageStatus = 'SEM_WHATSAPP'; saveLeads();
+        autoSendStats[userId].skipped++;
+      } else {
+        autoSendStats[userId].failed++;
+        await new Promise(r=>setTimeout(r,5000));
       }
-      autoSendStats[userId].failed++;
-      await new Promise(r=>setTimeout(r,10000));
     }
   }
   autoSendRunning[userId] = false;
@@ -3153,16 +3723,21 @@ async function processCampaign(userId, leads, templates = [], delayMin, delayMax
   const waUserId = getEffectiveWaUserId(userId);
   const state = campaignStates[userId];
   const client = whatsappClients[waUserId];
+  const user = dbUsers.find(u => u.id === userId) || dbUsers.find(u => u.role === 'admin');
+  const config = getUserConfig(userId);
+  const publicBaseUrl = process.env.PUBLIC_URL || process.env.APP_URL || (config.hostgatorDomain ? `https://${config.hostgatorDomain}` : '');
 
   for (const lead of leads) {
     if (state.shouldStop) break;
+    let number = String(lead.whatsapp || lead.telefone || '').replace(/\D/g, '');
+    let sentOk = false;
+
     try {
       state.currentLead = lead.nome;
-      let number = String(lead.whatsapp || '').replace(/\D/g, '');
       
       if (number.length <= 5) { 
         state.skipped++; 
-        state.actionLog.unshift({ lead: lead.nome, status: 'Pulado (Invalido)', time: new Date().toLocaleTimeString() }); 
+        state.actionLog.unshift({ lead: lead.nome, status: 'Pulado (Sem WhatsApp)', time: new Date().toLocaleTimeString() }); 
         continue; 
       }
       if (number.startsWith('0') && number.length >= 11) number = number.substring(1);
@@ -3186,37 +3761,51 @@ async function processCampaign(userId, leads, templates = [], delayMin, delayMax
         }
       }
       
-      await new Promise(r => setTimeout(r, Math.random() * 3000 + 2000));
+      await new Promise(r => setTimeout(r, Math.random() * 2500 + 1500));
       
       const dbLeadRef = dbLeads.find(l => l.id === lead.id) || lead;
       let sentWithPdf = false;
+      let sendRes = null;
 
       if (attachPdf && dbLeadRef.pdfPath && fs.existsSync(dbLeadRef.pdfPath) && client) {
         try {
           const media = MessageMedia.fromFilePath(dbLeadRef.pdfPath);
-          await client.sendMessage(number + '@c.us', media, { caption: message });
+          let numberDetails = await client.getNumberId(number);
+          if (!numberDetails && number.startsWith('55') && number.length === 13 && number[4] === '9') {
+            numberDetails = await client.getNumberId(number.slice(0, 4) + number.slice(5));
+          }
+          const pdfJid = numberDetails?._serialized || (number + '@c.us');
+          await client.sendMessage(pdfJid, media, { caption: message });
           sentWithPdf = true;
+          sendRes = { resolvedJid: pdfJid };
           console.log(`[User ${userId} / WA ${waUserId}] 📎 Mensagem com PDF anexo enviada para ${lead.nome}`);
         } catch (mediaErr) {
           console.warn(`[User ${userId} / WA ${waUserId}] Falha ao anexar PDF, enviando texto puro:`, mediaErr.message);
-          await sendWhatsAppUnified(waUserId, number, message);
+          sendRes = await sendWhatsAppUnified(waUserId, number, message);
         }
       } else {
-        await sendWhatsAppUnified(waUserId, number, message);
+        sendRes = await sendWhatsAppUnified(waUserId, number, message);
       }
       
       const targetSerialized = number.includes('@') ? number : (number + '@c.us');
+      const resolvedJid = sendRes?.resolvedJid || targetSerialized;
+      const baseSystemPrompt = buildAlphaStudioPrompt(lead, user, publicBaseUrl, config.aiTrainingPrompt);
+
       if (!userChatSessions[waUserId]) userChatSessions[waUserId] = {};
       if (!userChatSessions[waUserId][targetSerialized]) {
-        userChatSessions[waUserId][targetSerialized] = [{
-          role: "system",
-          content: `Você é um SDR. Qualifique o lead de forma curta e natural. Lead: ${lead.nome || 'Não informado'} - ${lead.nicho || 'Não informado'}. REGRA IMPORTANTE: Se a mensagem do lead parecer um robô de autoatendimento com menu numérico (ex: "Digite 1 para X"), responda APENAS com o DÍGITO correspondente à opção (ex: 1, 2 ou 3) que leva ao setor comercial, atendimento ou gerência. Se for mensagem de ausência, mande uma abordagem amigável pedindo para falar com o responsável.`
-        }];
+        userChatSessions[waUserId][targetSerialized] = [{ role: "system", content: baseSystemPrompt }];
       }
       userChatSessions[waUserId][targetSerialized].push({ role: "assistant", content: message });
+      if (resolvedJid !== targetSerialized) {
+        userChatSessions[waUserId][resolvedJid] = userChatSessions[waUserId][targetSerialized];
+      }
       
       if (!userChatState[waUserId]) userChatState[waUserId] = {};
-      userChatState[waUserId][targetSerialized] = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+      const stateObj = { mode: 'BOT', lastActivity: Date.now(), lastSender: 'bot', followUpCount: 0 };
+      userChatState[waUserId][targetSerialized] = stateObj;
+      if (resolvedJid !== targetSerialized) {
+        userChatState[waUserId][resolvedJid] = stateObj;
+      }
       
       const dbLead = dbLeads.find(l => l.id === lead.id);
       if (dbLead) {
@@ -3228,26 +3817,35 @@ async function processCampaign(userId, leads, templates = [], delayMin, delayMax
         if (sentWithPdf) dbLead.sentWithPdf = true;
         saveLeads();
       }
-      // Increment daily message count for trial users
       const campaignUser = dbUsers.find(u => u.id === userId);
       if (campaignUser && campaignUser.plan && campaignUser.plan.usage) { campaignUser.plan.usage.messagesToday++; saveUsers(); }
 
       state.sent++;
-      state.actionLog.unshift({ lead: lead.nome, status: sentWithPdf ? 'Enviada c/ PDF' : 'Enviada', time: new Date().toLocaleTimeString() });
+      sentOk = true;
+      state.actionLog.unshift({ lead: lead.nome, status: sentWithPdf ? 'Enviada c/ PDF' : 'Enviada ✅', time: new Date().toLocaleTimeString() });
     } catch(e) { 
-      console.error("ERRO NO PROCESS CAMPAIGN PARA O NÚMERO " + number + ":", e.message);
-      state.failed++; 
-      state.errors.push({ lead: lead.nome || 'Desconhecido', error: e.message }); 
-      state.actionLog.unshift({ lead: lead.nome || 'Desconhecido', status: 'Falha', time: new Date().toLocaleTimeString() }); 
+      console.error(`ERRO NO PROCESS CAMPAIGN PARA ${lead.nome || 'Lead'} (${number}):`, e.message);
+      const isNoWhatsapp = e.message && (e.message.includes('wid') || e.message.includes('não possui WhatsApp'));
+      if (isNoWhatsapp) {
+        state.skipped++;
+        state.actionLog.unshift({ lead: lead.nome || 'Desconhecido', status: 'Fixo / Sem WhatsApp', time: new Date().toLocaleTimeString() });
+      } else {
+        state.failed++; 
+        state.errors.push({ lead: lead.nome || 'Desconhecido', error: e.message }); 
+        state.actionLog.unshift({ lead: lead.nome || 'Desconhecido', status: 'Falha', time: new Date().toLocaleTimeString() }); 
+      }
       
       const dbLead = dbLeads.find(l => l.id === lead.id);
-      if (dbLead && e.message && e.message.includes('wid')) {
+      if (dbLead && isNoWhatsapp) {
         dbLead.messageSent = true;
-        dbLead.messageStatus = 'ERRO';
+        dbLead.messageStatus = 'SEM_WHATSAPP';
         saveLeads();
       }
     }
     
+    // Se o número era telefone fixo sem WhatsApp, passa imediatamente para o próximo lead sem esperar o delay!
+    if (!sentOk) continue;
+
     batchCount++;
     if (batchCount >= batchSize) {
       for (let i=0; i<Math.ceil(batchPause/10); i++) { if (state.shouldStop) break; await new Promise(r=>setTimeout(r, 10000)); }
@@ -4404,7 +5002,7 @@ app.get('/api/admin/testers', (req, res) => {
   res.json({ data: testers });
 });
 
-// --- SISTEMA DE FOLLOW-UP ESTRATÉGICO ---
+// --- SISTEMA DE FOLLOW-UP ESTRATÉGICO (ALPHA VORTEX FOLLOW-UP AI — METODOLOGIA R.E.C.O.N.E.C.T.A.) ---
 setInterval(async () => {
   const now = Date.now();
   // 6 hours in milliseconds = 6 * 60 * 60 * 1000
@@ -4414,48 +5012,65 @@ setInterval(async () => {
     for (const number in userChatState[userId]) {
       const state = userChatState[userId][number];
       
-      // Check if bot was the last to send a message and 2 hours have passed, and no follow up was sent yet.
+      // Check if bot was the last to send a message and FOLLOW_UP_TIME has passed, and no follow up was sent yet.
       if (state.mode === 'BOT' && state.lastSender === 'bot' && state.followUpCount === 0 && (now - state.lastActivity) > FOLLOW_UP_TIME) {
         
-        // Ensure client is connected
         const waUserId = getEffectiveWaUserId(userId);
         const cl = whatsappClients[waUserId];
         if (!cl || !cl.info) continue;
 
         try {
-          console.log(`[BOT] Acionando follow-up automático para ${number} do usuário ${userId}`);
+          console.log(`[ALPHA VORTEX FOLLOW-UP AI] Acionando follow-up automático (R.E.C.O.N.E.C.T.A.) para ${number} do usuário ${userId}`);
           
           const user = dbUsers.find(u => u.id === userId);
           const userName = user?.username ? user.username.split(' ')[0] : 'Vitor';
+          const session = userChatSessions[userId]?.[number] || [];
           const contextMsg = {
             role: "system",
-            content: `Você se chama ${userName}. O cliente parou de responder. Faça um follow-up BEM CURTO (1 a 2 linhas), gentil e natural para saber se ele conseguiu ver a mensagem sobre a demonstração do site. NUNCA assine com outro nome além de ${userName}.`
+            content: `Você é o ALPHA VORTEX FOLLOW-UP AI (${userName} da ALPHA VORTEX). O cliente parou de responder. Aplique a Metodologia R.E.C.O.N.E.C.T.A. para criar um follow-up BEM CURTO (1 a 2 frases), humano, consultivo, sem parecer cobrança e adaptado à última mensagem da conversa, finalizando com um CTA simples.`
           };
           
-          userChatSessions[userId][number].push(contextMsg);
+          let reply = '';
+          try {
+            session.push(contextMsg);
+            const completion = await createAiCompletion(userId, {
+              messages: session,
+              temperature: 0.7,
+              max_tokens: 100
+            });
+            reply = completion?.choices?.[0]?.message?.content?.trim() || '';
+          } catch (aiErr) {
+            console.warn(`[ALPHA VORTEX FOLLOW-UP AI] IA indisponível no follow-up, acionando R.E.C.O.N.E.C.T.A. determinístico.`);
+          } finally {
+            if (userChatSessions[userId]?.[number]) {
+              userChatSessions[userId][number] = userChatSessions[userId][number].filter(m => m !== contextMsg);
+            }
+          }
+
+          if (!reply) {
+            const lastAssistant = [...session].reverse().find(m => m.role === 'assistant')?.content?.toLowerCase() || '';
+            if (lastAssistant.includes('qual horário seria melhor') || lastAssistant.includes('10 a 15 minutos')) {
+              reply = `Oi! Imagino que a rotina esteja corrida por aí. Ainda faz sentido agendarmos aquela conversa rápida de 10 minutos para eu te mostrar a estrutura funcionando? Qual horário fica mais tranquilo para você?`;
+            } else if (lastAssistant.includes('ajudaria na rotina')) {
+              reply = `Opa, tudo bem? Sei que o dia a dia é corrido! Quando tiver um tempinho, me conta se uma estrutura nesse formato ajudaria na rotina de atendimento de vocês.`;
+            } else {
+              reply = `Oi, tudo bem? Passando rapidinho porque sei que a rotina é corrida! Ainda seria interessante para vocês conhecer como funcionaria essa estrutura da ALPHA VORTEX para o seu negócio?`;
+            }
+          }
           
-          const completion = await createAiCompletion(userId, {
-            messages: userChatSessions[userId][number],
-            temperature: 0.7,
-            max_tokens: 80
-          });
-          const reply = completion.choices[0].message.content;
-          
-          // Send message
           await cl.sendMessage(number, reply);
-          console.log(`[BOT] Follow-up enviado para ${number}: ${reply}`);
+          console.log(`[ALPHA VORTEX FOLLOW-UP AI] Follow-up enviado para ${number}: ${reply}`);
           
-          // Clean up context message and push the actual response
-          userChatSessions[userId][number] = userChatSessions[userId][number].filter(m => m !== contextMsg);
-          userChatSessions[userId][number].push({ role: "assistant", content: reply });
+          if (userChatSessions[userId]?.[number]) {
+            userChatSessions[userId][number].push({ role: "assistant", content: reply });
+          }
           
-          // Update state
           state.lastActivity = Date.now();
           state.lastSender = 'bot';
-          state.followUpCount = 1; // Mark as follow-up sent to avoid spamming
+          state.followUpCount = 1;
           
         } catch (err) {
-          console.error(`[BOT] Erro ao enviar follow-up para ${number}`, err);
+          console.error(`[ALPHA VORTEX FOLLOW-UP AI] Erro ao enviar follow-up para ${number}`, err);
         }
       }
     }
@@ -4523,18 +5138,14 @@ app.listen(PORT, () => {
   // No Render Cloud (512MB RAM), nunca inicia navegadores Puppeteer pesados no boot (evita Crash 503)
   // O WhatsApp é iniciado sob demanda apenas quando o usuário clica em Conectar ou se AUTO_START_WHATSAPP=true
   const isCloudEnv = process.env.RENDER === 'true' || !!process.env.RENDER_SERVICE_ID || process.env.NODE_ENV === 'production';
-  if (!isCloudEnv && process.env.AUTO_START_WHATSAPP === 'true') {
-    const started = new Set();
-    dbUsers.forEach(u => {
+  if (!isCloudEnv) {
+    console.log('[Boot] Ambiente local detectado: Inicializando cliente WhatsApp compartilhado (User 1)...');
+    setTimeout(() => {
       try {
-        const effId = getEffectiveWaUserId(u.id);
-        if (!started.has(effId)) {
-          started.add(effId);
-          initUserWhatsApp(effId);
-        }
-      } catch(e) {
-        console.error(`Erro ao iniciar WhatsApp para usuário ${u.id}:`, e);
+        initUserWhatsApp('1');
+      } catch (e) {
+        console.error('Erro ao iniciar WhatsApp compartilhado no boot:', e);
       }
-    });
+    }, 2000);
   }
 });
