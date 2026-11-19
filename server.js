@@ -14,6 +14,7 @@ import qrcodeImage from 'qrcode';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
+import { execSync } from 'child_process';
 import { fileURLToPath } from 'url';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
@@ -581,7 +582,9 @@ const userReconnectAttempts = {};
 const userChatSessions = {};
 const userChatState = {};
 const userWhatsappStartTime = {};
+const userWhatsappAuthTime = {};
 const userWhatsappError = {};
+const userManuallyDisconnected = {};
 const recentOutreaches = {};
 
 function cleanNichoHelper(str) {
@@ -679,15 +682,22 @@ function generateFallback4CResponse(text, lead = {}, history = [], publicBaseUrl
     return `Olá! Gostaria de falar com uma pessoa da equipe, por gentileza. Minha solicitação é sobre uma possível parceria comercial. Você consegue me encaminhar ao responsável?`;
   }
 
-  // 0.15 Detecção de Mensagem Passiva de Boas-Vindas / Ausência do WhatsApp Business (Não responder para não conversar com mensagem de ausência!)
+  // 0.15 Detecção de Mensagem Automática de Boas-Vindas / Ausência / Apresentação do WhatsApp Business
+  // (Manda mensagem pedindo para falar com atendente humano na 1ª vez e evita loop se repetir)
   const isPassiveAutoGreetingOrAway = (
-    t.includes('seja bem vindo') || t.includes('seja bem-vindo') || t.includes('bem vindo a ') || t.includes('bem-vindo a ') ||
+    /seja\s+(?:muito\s+)?bem[-\s]?vind[oa]/i.test(t) ||
+    /bem[-\s]?vind[oa]\(?[ao]?\)?\s+(?:a|à|ao)\b/i.test(t) ||
+    t.includes('recebemos sua mensagem') || t.includes('recebemos seu contato') || t.includes('recebemos sua solicitação') ||
+    t.includes('em breve um de nossos') || t.includes('em breve um atendente') || t.includes('em breve retornaremos') ||
+    t.includes('irá atendê-lo') || t.includes('ira atende-lo') || t.includes('irá atendê-la') || t.includes('vai te atender') ||
     t.includes('estamos fechados') || t.includes('fechados no momento') || t.includes('fechado no momento') ||
     t.includes('respondemos o mais rápido') || t.includes('respondemos o mais rapido') || t.includes('responderemos o mais rápido') ||
     t.includes('agradece sua mensagem') || t.includes('agradecemos sua mensagem') || t.includes('agradece o seu contato') || t.includes('agradecemos o seu contato') ||
     t.includes('obrigado por entrar em contato') || t.includes('fora do horário de atendimento') || t.includes('fora do horario de atendimento') ||
-    t.includes('nosso horário de atendimento é') || t.includes('nosso horario de atendimento e') || t.includes('assim que possível responderemos') ||
-    t.includes('em breve um atendente') || t.includes('no momento não estamos atendendo')
+    t.includes('nosso horário de atendimento') || t.includes('nosso horario de atendimento') || t.includes('horário de funcionamento') ||
+    t.includes('assim que possível responderemos') || t.includes('no momento não estamos atendendo') ||
+    t.includes('enquanto aguarda') || t.includes('enquanto isso, fique à vontade') || t.includes('será um prazer ajudar') ||
+    t.includes('nossos serviços:') || t.includes('nossos servicos:') || t.includes('atendimento automático') || t.includes('mensagem automática')
   );
   const hasRealHumanQuestion = (
     t.includes('como seria') || t.includes('como funciona') || t.includes('pode explicar') ||
@@ -696,9 +706,14 @@ function generateFallback4CResponse(text, lead = {}, history = [], publicBaseUrl
   if (isPassiveAutoGreetingOrAway && !hasRealHumanQuestion) {
     if (lead && typeof lead === 'object') {
       lead.tipoAtendimento = 'Automação provável (Boas-vindas / Ausência)';
-      lead.estadoTransferencia = 'Aguardando atendente';
+      lead.nivelConfianca = 'alto';
     }
-    return '[IGNORE_AUTO_MESSAGE]';
+    if (hasRequestedHuman) {
+      if (lead && typeof lead === 'object') lead.estadoTransferencia = 'Aguardando atendente';
+      return '[IGNORE_AUTO_MESSAGE]';
+    }
+    if (lead && typeof lead === 'object') lead.estadoTransferencia = 'Transferência solicitada';
+    return `Olá! Gostaria de falar com um atendente humano da equipe, por gentileza. Minha solicitação é sobre uma possível parceria comercial com o responsável. Você consegue me encaminhar?`;
   }
 
   // 0.2 Detecção de Resposta Automática de Não Entendimento / Ciclo Repetitivo (Situação B & C)
@@ -762,11 +777,10 @@ Você é a pessoa responsável por avaliar esse tipo de proposta ou existe algu�
     return `Perfeito! Deixei agendado aqui para esse horário. O Vitor da ALPHA VORTEX vai te chamar por aqui no WhatsApp para apresentar a estrutura e alinhar os detalhes. Muito obrigado pela conversa e até lá! [HANDOFF]`;
   }
 
-  // 2. PREÇO / INVESTIMENTO: O cliente pergunta quanto custa
+  // 2. PREÇO / INVESTIMENTO: O cliente pergunta quanto custa (com fronteira de palavra para não confundir "enquanto" com "quanto")
   if (
-    t.includes('quanto') || t.includes('valor') || t.includes('preço') || 
-    t.includes('preco') || t.includes('custa') || t.includes('tabela') ||
-    t.includes('orçamento') || t.includes('orcamento') || t.includes('investimento')
+    /\bquanto\s+(custa|fica|é|e|sai|seria|cobram|cobraria|vale)\b/i.test(t) ||
+    /\b(valor|valores|preço|preco|custa|tabela|orçamento|orcamento|investimento)\b/i.test(t)
   ) {
     return `Sobre valores, depende dos recursos que fariam mais sentido para a ${empresa}, mas nossos projetos começam a partir de R$ 800 já com tudo incluso (estrutura personalizada, no ar no Google e suporte), sem mensalidade presa.
 ---SPLIT---
@@ -1525,19 +1539,26 @@ function killZombieChromeForUser(userId) {
   userId = getEffectiveWaUserId(userId);
   if (process.platform === 'win32') {
     try {
-      const { execSync } = require('child_process');
       const psCmd = `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*session-${userId}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`;
       execSync(`powershell -NoProfile -NonInteractive -Command "${psCmd}"`, { stdio: 'ignore', timeout: 5000 });
     } catch(e) {}
     try {
-      const { execSync } = require('child_process');
-      execSync(`wmic process where "name='chrome.exe' and CommandLine like '%session-${userId}%'" call terminate`, { stdio: 'ignore', timeout: 2000 });
+      execSync(`wmic process where "name='chrome.exe' and CommandLine like '%session-${userId}%'" call terminate`, { stdio: 'ignore', timeout: 2500 });
     } catch(e) {}
   } else {
     try {
-      const { execSync } = require('child_process');
       execSync(`pkill -9 -f "session-${userId}" || true`, { stdio: 'ignore' });
     } catch (e) {}
+  }
+}
+
+function hasSavedWhatsAppSession(userId) {
+  try {
+    const effId = getEffectiveWaUserId(userId);
+    const sessionDir = path.join(AUTH_DIR, `session-${effId}`);
+    return fs.existsSync(sessionDir) && fs.readdirSync(sessionDir).length > 0;
+  } catch (e) {
+    return false;
   }
 }
 
@@ -1549,7 +1570,9 @@ function initUserWhatsApp(userId) {
   killZombieChromeForUser(userId);
   releasePuppeteerLocks(userId);
   
+  userManuallyDisconnected[userId] = false;
   userWhatsappStartTime[userId] = Date.now();
+  userWhatsappAuthTime[userId] = null;
   userWhatsappStatus[userId] = 'STARTING';
   userQrCodes[userId] = null;
   userWhatsappError[userId] = null;
@@ -1559,6 +1582,32 @@ function initUserWhatsApp(userId) {
   const execPath = resolveChromiumPath();
   console.log(`[WhatsApp ${userId}] Inicializando com executablePath:`, execPath || 'padrão do puppeteer');
 
+  const puppeteerArgs = [
+    '--no-sandbox',
+    '--disable-setuid-sandbox',
+    '--disable-dev-shm-usage',
+    '--no-first-run',
+    '--no-zygote',
+    '--disable-gpu',
+    '--disable-extensions'
+  ];
+
+  // Flags extras de economia de memória para ambientes Linux/Cloud (Render 512MB)
+  if (process.platform !== 'win32') {
+    puppeteerArgs.push(
+      '--disable-background-networking',
+      '--disable-default-apps',
+      '--disable-sync',
+      '--disable-translate',
+      '--metrics-recording-only',
+      '--mute-audio',
+      '--no-default-browser-check',
+      '--disable-software-rasterizer',
+      '--renderer-process-limit=1',
+      '--js-flags=--max-old-space-size=256'
+    );
+  }
+
   const client = new Client({
     authStrategy: new LocalAuth({ clientId: userId, dataPath: AUTH_DIR }),
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
@@ -1567,15 +1616,7 @@ function initUserWhatsApp(userId) {
       headless: true, 
       timeout: 60000,
       protocolTimeout: 300000,
-      args: [
-        '--no-sandbox', 
-        '--disable-setuid-sandbox',
-        '--disable-dev-shm-usage',
-        '--no-first-run',
-        '--no-zygote',
-        '--disable-gpu',
-        '--disable-extensions'
-      ] 
+      args: puppeteerArgs
     },
     webVersionCache: { type: 'none' },
     authTimeoutMs: 60000,
@@ -1588,6 +1629,7 @@ function initUserWhatsApp(userId) {
     try { 
       userQrCodes[userId] = await qrcodeImage.toDataURL(qr, { margin: 2, scale: 8 }); 
       userWhatsappStatus[userId] = 'QR_READY'; 
+      userWhatsappAuthTime[userId] = null;
       console.log(`[WhatsApp ${userId}] 📲 Novo QR Code gerado! Aguardando escaneamento...`);
       try { qrcodeTerminal.generate(qr, { small: true }); } catch (tErr) {}
     } catch (err) {
@@ -1598,12 +1640,24 @@ function initUserWhatsApp(userId) {
   client.on('authenticated', () => {
     console.log(`[WhatsApp ${userId}] 🔐 Autenticado com sucesso! Sincronizando dados com o WhatsApp...`);
     userWhatsappStatus[userId] = 'CONNECTING';
+    userWhatsappAuthTime[userId] = Date.now();
     userQrCodes[userId] = null;
+  });
+
+  client.on('change_state', (state) => {
+    console.log(`[WhatsApp ${userId}] 🔄 Estado alterado: ${state}`);
+    if (state === 'CONNECTED') {
+      userWhatsappStatus[userId] = 'CONNECTED';
+      userWhatsappAuthTime[userId] = null;
+      userQrCodes[userId] = null;
+      userReconnectAttempts[userId] = 0;
+    }
   });
 
   client.on('ready', () => {
     console.log(`✅ WhatsApp conectado para o usuário: ${userId}`);
     userWhatsappStatus[userId] = 'CONNECTED';
+    userWhatsappAuthTime[userId] = null;
     userQrCodes[userId] = null;
     userReconnectAttempts[userId] = 0;
   });
@@ -1611,6 +1665,7 @@ function initUserWhatsApp(userId) {
   client.on('disconnected', async () => {
     console.log(`[WhatsApp ${userId}] ⚠️ WhatsApp desconectado.`);
     userWhatsappStatus[userId] = 'DISCONNECTED'; 
+    userWhatsappAuthTime[userId] = null;
     userQrCodes[userId] = null;
     delete whatsappClients[userId];
     setTimeout(() => autoReconnect(userId), 10000);
@@ -1619,6 +1674,7 @@ function initUserWhatsApp(userId) {
   client.on('auth_failure', async () => {
     console.error(`[WhatsApp ${userId}] ❌ Falha de autenticação.`);
     userWhatsappStatus[userId] = 'DISCONNECTED'; 
+    userWhatsappAuthTime[userId] = null;
     userQrCodes[userId] = null;
     delete whatsappClients[userId];
     await cleanSessionSafely(userId);
@@ -1878,16 +1934,21 @@ function initUserWhatsApp(userId) {
 
     const errMsg = (err && (err.message || String(err))) || '';
     if (errMsg.includes('The browser is already running') || errMsg.includes('userDataDir')) {
-      console.warn(`[WhatsApp ${userId}] Detectado lock residual do navegador. Limpando processos e travas para auto-recuperação...`);
-      killZombieChromeForUser(userId);
-      releasePuppeteerLocks(userId);
-      userWhatsappError[userId] = null;
-      setTimeout(() => {
-        if (!whatsappClients[userId] && userWhatsappStatus[userId] !== 'CONNECTED') {
-          console.log(`[WhatsApp ${userId}] Retentando inicialização limpa após limpeza de travas...`);
-          initUserWhatsApp(userId);
-        }
-      }, 2000);
+      userReconnectAttempts[userId] = (userReconnectAttempts[userId] || 0) + 1;
+      if (userReconnectAttempts[userId] <= 3) {
+        console.warn(`[WhatsApp ${userId}] Detectado lock residual do navegador (tentativa ${userReconnectAttempts[userId]}/3). Limpando processos e travas...`);
+        killZombieChromeForUser(userId);
+        releasePuppeteerLocks(userId);
+        userWhatsappError[userId] = null;
+        setTimeout(() => {
+          if (!whatsappClients[userId] && userWhatsappStatus[userId] !== 'CONNECTED') {
+            console.log(`[WhatsApp ${userId}] Retentando inicialização limpa após limpeza de travas...`);
+            initUserWhatsApp(userId);
+          }
+        }, 2500);
+      } else {
+        userWhatsappError[userId] = 'Não foi possível liberar a sessão do navegador automaticamente. Clique em Reiniciar Sessão ou feche processos chrome.exe em segundo plano.';
+      }
     } else {
       userWhatsappError[userId] = errMsg;
     }
@@ -1944,9 +2005,59 @@ app.get('/api/whatsapp/status', checkTrialActive, async (req, res) => {
     // OpenWA indisponível ou timeout, usa motor local whatsapp-web.js
   }
 
+  // Auto-restauração: se houver sessão autenticada salva em disco e o servidor reiniciou, religa automaticamente
+  if (
+    !userWhatsappStatus[userId] &&
+    !whatsappClients[userId] &&
+    !userManuallyDisconnected[userId] &&
+    hasSavedWhatsAppSession(userId)
+  ) {
+    console.log(`[WhatsApp ${userId}] ♻️ Sessão salva encontrada em disco. Restaurando conexão automaticamente...`);
+    initUserWhatsApp(userId);
+  }
+
   // Se estiver marcado como STARTING mas nenhuma instância do Puppeteer foi iniciada ainda, inicia agora
   if (userWhatsappStatus[userId] === 'STARTING' && !whatsappClients[userId]) {
     initUserWhatsApp(userId);
+  }
+
+  // Sincronização ativa: se autenticou no celular (CONNECTING), verifica se o cliente já está operacional mesmo se o evento 'ready' atrasar
+  if (userWhatsappStatus[userId] === 'CONNECTING' && whatsappClients[userId]) {
+    try {
+      const cl = whatsappClients[userId];
+      if (cl.info && cl.info.wid) {
+        userWhatsappStatus[userId] = 'CONNECTED';
+        userWhatsappAuthTime[userId] = null;
+        userQrCodes[userId] = null;
+      } else if (typeof cl.getState === 'function') {
+        const waState = await Promise.race([
+          cl.getState().catch(() => null),
+          new Promise(r => setTimeout(() => r(null), 1500))
+        ]);
+        if (waState === 'CONNECTED') {
+          console.log(`[WhatsApp ${userId}] ✅ Estado CONNECTED confirmado via getState().`);
+          userWhatsappStatus[userId] = 'CONNECTED';
+          userWhatsappAuthTime[userId] = null;
+          userQrCodes[userId] = null;
+        }
+      }
+    } catch (e) {}
+
+    // Proteção contra travamento eterno em CONNECTING (ex: celular conectou mas WA Web travou)
+    if (
+      userWhatsappStatus[userId] === 'CONNECTING' &&
+      userWhatsappAuthTime[userId] &&
+      Date.now() - userWhatsappAuthTime[userId] > 90000
+    ) {
+      console.warn(`[WhatsApp ${userId}] ⏱️ Timeout na sincronização pós-QR (90s). Resetando estado.`);
+      if (whatsappClients[userId]) {
+        try { await whatsappClients[userId].destroy(); } catch (e) {}
+        delete whatsappClients[userId];
+      }
+      userWhatsappStatus[userId] = 'DISCONNECTED';
+      userWhatsappAuthTime[userId] = null;
+      userWhatsappError[userId] = 'A sincronização travou após ler o QR Code. Remova o aparelho antigo em "Aparelhos Conectados" no celular e clique em Limpar Sessão e Novo QR.';
+    }
   }
 
   // Proteção contra loop infinito: se ficar em STARTING por mais de 75s sem QR Code, reseta
@@ -1967,19 +2078,23 @@ app.get('/api/whatsapp/status', checkTrialActive, async (req, res) => {
   res.json({ 
     status: userWhatsappStatus[userId] || 'DISCONNECTED', 
     qr: userQrCodes[userId] || null,
+    phone: whatsappClients[userId]?.info?.wid?.user || null,
     error: userWhatsappError[userId] || null 
   });
 });
 
 app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
-  if (userWhatsappStatus[userId] === 'CONNECTED') {
+  const resetSession = Boolean(req.body && req.body.resetSession);
+
+  if (!resetSession && userWhatsappStatus[userId] === 'CONNECTED' && whatsappClients[userId]) {
     return res.json({ success: true, message: 'WhatsApp já está conectado!' });
   }
 
   const now = Date.now();
-  // Se já está inicializando há menos de 35s com cliente ativo, não interrompe o boot do Chromium
+  // Se já está inicializando há menos de 35s com cliente ativo, não interrompe o boot do Chromium (exceto se resetSession=true)
   if (
+    !resetSession &&
     userWhatsappStatus[userId] === 'STARTING' &&
     whatsappClients[userId] &&
     now - (userWhatsappStartTime[userId] || 0) < 35000
@@ -1987,11 +2102,13 @@ app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
     return res.json({ success: true, message: 'Inicialização já em andamento. Aguarde o QR Code.' });
   }
 
+  userManuallyDisconnected[userId] = false;
   userWhatsappStartTime[userId] = now;
+  userWhatsappAuthTime[userId] = null;
   userWhatsappStatus[userId] = 'STARTING';
   userQrCodes[userId] = null;
   userWhatsappError[userId] = null;
-  res.json({ success: true, message: 'Reconexão iniciada.' });
+  res.json({ success: true, message: resetSession ? 'Sessão limpa. Gerando novo QR Code...' : 'Reconexão iniciada.' });
 
   // 1. Tenta iniciar via OpenWA se disponível; caso contrário, inicia o motor local whatsapp-web.js
   try {
@@ -2012,9 +2129,13 @@ app.post('/api/whatsapp/reconnect', checkTrialActive, async (req, res) => {
       try { await whatsappClients[userId].destroy(); } catch (e) {}
       delete whatsappClients[userId];
     }
-    // Garante que qualquer processo zumbi do Chrome seja morto e as travas removidas
-    killZombieChromeForUser(userId);
-    releasePuppeteerLocks(userId);
+    if (resetSession) {
+      await cleanSessionSafely(userId);
+    } else {
+      // Garante que qualquer processo zumbi do Chrome seja morto e as travas removidas
+      killZombieChromeForUser(userId);
+      releasePuppeteerLocks(userId);
+    }
     await new Promise(r => setTimeout(r, 600));
     initUserWhatsApp(userId);
   } catch (err) {
@@ -2052,6 +2173,8 @@ app.post('/api/whatsapp/pairing-code', checkTrialActive, async (req, res) => {
 
 app.post('/api/whatsapp/disconnect', checkTrialActive, async (req, res) => {
   const userId = getEffectiveWaUserId(req.user.id);
+  userManuallyDisconnected[userId] = true;
+  userWhatsappAuthTime[userId] = null;
   userWhatsappStatus[userId] = 'DISCONNECTED';
   userQrCodes[userId] = null;
   userWhatsappError[userId] = null;
@@ -3308,15 +3431,47 @@ app.post('/api/leads', checkTrialActive, (req, res) => {
   res.json({ success: true, data: finalLeads, leads: finalLeads });
 });
 
-app.delete('/api/leads/:id', checkTrialActive, (req, res) => {
+function canAccessLead(req, lead) {
+  if (!lead) return false;
+  const isAdmin = req.user && req.user.role === 'admin';
+  if (isAdmin) return true;
+  return lead.userId === req.user.id || !lead.userId;
+}
+
+app.post('/api/leads/delete-batch', checkTrialActive, (req, res) => {
+  const { ids = [], all = false } = req.body || {};
   const initial = dbLeads.length;
-  dbLeads = dbLeads.filter(l => !(l.userId === req.user.id && (l.id === req.params.id || l.whatsapp === req.params.id)));
-  if (dbLeads.length < initial) { saveLeads(); res.json({ success: true }); }
-  else res.status(404).json({ error: 'Não encontrado' });
+  const idSet = new Set((Array.isArray(ids) ? ids : []).map(String));
+
+  dbLeads = dbLeads.filter(l => {
+    if (!canAccessLead(req, l)) return true; // mantém leads de outros usuários
+    if (all) return false; // exclui todos os leads acessíveis
+    if (idSet.size > 0 && (idSet.has(String(l.id)) || (l.whatsapp && idSet.has(String(l.whatsapp))))) {
+      return false;
+    }
+    return true;
+  });
+
+  const removed = initial - dbLeads.length;
+  if (removed > 0) saveLeads();
+  res.json({ success: true, removed, remaining: dbLeads.length });
+});
+
+app.delete('/api/leads/:id', checkTrialActive, (req, res) => {
+  const targetId = String(req.params.id);
+  const initial = dbLeads.length;
+  dbLeads = dbLeads.filter(l => !(canAccessLead(req, l) && (String(l.id) === targetId || String(l.whatsapp) === targetId)));
+  if (dbLeads.length < initial) {
+    saveLeads();
+    res.json({ success: true, removed: initial - dbLeads.length });
+  } else {
+    res.status(404).json({ error: 'Não encontrado' });
+  }
 });
 
 app.put('/api/leads/:id/status', checkTrialActive, (req, res) => {
-  const lead = dbLeads.find(l => l.userId === req.user.id && (l.id === req.params.id || l.whatsapp === req.params.id));
+  const targetId = String(req.params.id);
+  const lead = dbLeads.find(l => canAccessLead(req, l) && (String(l.id) === targetId || String(l.whatsapp) === targetId));
   if (lead) {
     lead.status = req.body.status;
     saveLeads();
@@ -3327,7 +3482,8 @@ app.put('/api/leads/:id/status', checkTrialActive, (req, res) => {
 });
 
 app.put('/api/leads/:id/offer', checkTrialActive, (req, res) => {
-  const lead = dbLeads.find(l => l.userId === req.user.id && (l.id === req.params.id || l.whatsapp === req.params.id));
+  const targetId = String(req.params.id);
+  const lead = dbLeads.find(l => canAccessLead(req, l) && (String(l.id) === targetId || String(l.whatsapp) === targetId));
   if (lead) {
     lead.tipoOferta = req.body.tipoOferta || 'site';
     saveLeads();
@@ -4361,12 +4517,94 @@ app.get('/api/scrape', checkTrialActive, async (req, res) => {
 
     console.log(`[User ${userId}] 📊 Cards extraídos do Maps: ${rawItems.length}`);
 
+    // Filtra candidatos iniciais
+    const candidates = [];
     for (const item of rawItems) {
       if (seenNames.has(item.nome.toLowerCase())) continue;
       if (isOnlyWithoutSite && item.hasSite) continue;
-
       seenNames.add(item.nome.toLowerCase());
-      // NUNCA gera números falsos: mantém o telefone real do Maps ou marca como não informado
+      candidates.push(item);
+    }
+
+    // Se muitos cards vieram sem telefone visível no feed, abre o painel de detalhes em paralelo (4 abas) para extrair o telefone real
+    const needDetails = candidates.filter(c => !c.whatsapp && c.href).slice(0, Math.min(candidates.length, maxLeads * 2));
+    if (needDetails.length > 0) {
+      console.log(`[User ${userId}] 🔎 Extraindo telefones reais nos detalhes de ${needDetails.length} estabelecimentos...`);
+      const CONCURRENCY = 4;
+      let cursor = 0;
+
+      const worker = async () => {
+        const detailPage = await browser.newPage();
+        await detailPage.setRequestInterception(true);
+        detailPage.on('request', (req) => {
+          if (['image', 'stylesheet', 'font', 'media'].includes(req.resourceType())) {
+            req.abort().catch(() => {});
+          } else {
+            req.continue().catch(() => {});
+          }
+        });
+        await detailPage.setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36');
+
+        while (cursor < needDetails.length) {
+          const idx = cursor++;
+          const item = needDetails[idx];
+          if (!item || !item.href) continue;
+
+          try {
+            await detailPage.goto(item.href, { waitUntil: 'domcontentloaded', timeout: 10000 });
+            await detailPage.waitForSelector('button[data-item-id^="phone:tel:"], h1.DUwDvf', { timeout: 3500 }).catch(() => {});
+            await new Promise(r => setTimeout(r, 450));
+
+            const info = await detailPage.evaluate(() => {
+              const phoneBtn = document.querySelector('button[data-item-id^="phone:tel:"]') || document.querySelector('button[aria-label*="Telefone:" i]');
+              const phoneAttr = phoneBtn ? (phoneBtn.getAttribute('data-item-id') || phoneBtn.getAttribute('aria-label') || '') : '';
+              const siteEl = document.querySelector('a[data-item-id="authority"]');
+              const siteHref = siteEl ? siteEl.href : '';
+              const addrBtn = document.querySelector('button[data-item-id="address"]');
+              const addrText = addrBtn ? (addrBtn.getAttribute('aria-label') || addrBtn.innerText || '').replace(/^Endereço:\s*/i, '').trim() : '';
+              return { phoneAttr, siteHref, addrText };
+            });
+
+            if (info.phoneAttr) {
+              let digits = info.phoneAttr.replace(/\D/g, '');
+              if (digits.startsWith('55') && digits.length >= 12) digits = digits.substring(2);
+              if (digits.startsWith('0') && digits.length >= 11) digits = digits.substring(1);
+              if (digits.length === 10 || digits.length === 11) {
+                item.whatsapp = `55${digits}`;
+                item.isMobile = (digits.length === 11 && digits[2] === '9');
+              }
+            }
+
+            if (info.siteHref) {
+              const lowerSite = info.siteHref.toLowerCase();
+              const isSocialOnly = lowerSite.includes('instagram.com') || lowerSite.includes('facebook.com') || lowerSite.includes('wa.me') || lowerSite.includes('whatsapp.com') || lowerSite.includes('linktr.ee');
+              if (!isSocialOnly) {
+                item.site = info.siteHref;
+                item.hasSite = true;
+              }
+            }
+
+            if (info.addrText && !item.endereco) {
+              item.endereco = info.addrText;
+            }
+          } catch (detErr) {
+            // Ignora falha pontual de timeout em um card
+          }
+        }
+        await detailPage.close().catch(() => {});
+      };
+
+      await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
+    }
+
+    // Prioriza leads que possuem WhatsApp/telefone válido primeiro
+    const sortedCandidates = [
+      ...candidates.filter(c => c.whatsapp && c.whatsapp !== 'não informado'),
+      ...candidates.filter(c => !c.whatsapp || c.whatsapp === 'não informado')
+    ];
+
+    for (const item of sortedCandidates) {
+      if (isOnlyWithoutSite && item.hasSite) continue;
       const cleanPhone = item.whatsapp || 'não informado';
 
       collectedLeads.push({
@@ -4390,7 +4628,7 @@ app.get('/api/scrape', checkTrialActive, async (req, res) => {
       if (collectedLeads.length >= maxLeads) break;
     }
 
-    console.log(`[User ${userId}] ✅ Total de leads reais coletados do Maps: ${collectedLeads.length}`);
+    console.log(`[User ${userId}] ✅ Total de leads reais coletados do Maps: ${collectedLeads.length} (com telefone: ${collectedLeads.filter(l => l.whatsapp !== 'não informado').length})`);
 
   } catch (error) {
     console.warn(`[User ${userId}] Aviso na extração Puppeteer:`, error.message);

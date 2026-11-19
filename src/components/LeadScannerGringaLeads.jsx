@@ -43,7 +43,11 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
   const handleDelete = async (id) => {
     if(!window.confirm('Tem certeza que deseja excluir este lead?')) return;
     try {
-      await fetch(`/api/leads/${id}`, { method: 'DELETE' });
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      await fetch(`/api/leads/${id}`, {
+        method: 'DELETE',
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
       setSelectedIds(prev => { const n = new Set(prev); n.delete(id); return n; });
       fetchLeads();
     } catch (e) { console.error(e); }
@@ -53,9 +57,17 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
     if (selectedIds.size === 0) return;
     const label = selectedIds.size === filteredLeads.length ? 'TODOS os leads filtrados' : `${selectedIds.size} lead(s)`;
     if (!window.confirm(`Excluir ${label}?`)) return;
-    for (const id of selectedIds) {
-      try { await fetch(`/api/leads/${id}`, { method: 'DELETE' }); } catch (e) { console.error(e); }
-    }
+    try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      await fetch('/api/leads/delete-batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ ids: Array.from(selectedIds) })
+      });
+    } catch (e) { console.error(e); }
     setSelectedIds(new Set());
     fetchLeads();
   };
@@ -78,11 +90,20 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
   const handleDeleteAll = async () => {
     if (leads.length === 0) return;
     if (!window.confirm(`Tem certeza que deseja excluir TODOS os ${leads.length} leads da base?`)) return;
-    for (const lead of leads) {
-      try { await fetch(`/api/leads/${lead.id}`, { method: 'DELETE' }); } catch (e) { console.error(e); }
-    }
+    try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      await fetch('/api/leads/delete-batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ ids: leads.map(l => l.id).filter(Boolean) })
+      });
+    } catch (e) { console.error(e); }
     setSelectedIds(new Set());
     setLeads([]);
+    fetchLeads();
   };
 
   const handleExportCSV = () => {

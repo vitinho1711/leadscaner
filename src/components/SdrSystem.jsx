@@ -1058,11 +1058,21 @@ function SdrCampaign({ setActiveTab }) {
   const handleDeleteAll = async () => {
     if (leads.length === 0) return;
     if (!window.confirm(`Tem certeza que deseja excluir TODOS os ${leads.length} leads da base?`)) return;
-    for (const lead of leads) {
-      if (lead.id) {
-        try { await fetch(`/api/leads/${lead.id}`, { method: 'DELETE' }); } catch (e) {}
-      }
+    try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      await fetch('/api/leads/delete-batch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ ids: leads.map(l => l.id || l.whatsapp).filter(Boolean) })
+      });
+    } catch (e) {
+      console.error('Erro ao excluir todos os leads:', e);
     }
+    sessionStorage.removeItem('preSelectedLeads');
+    localStorage.removeItem('preSelectedLeads');
     setLeads([]);
     setSelectedLeads(new Set());
     setPersonalizedMessages({});
@@ -1794,8 +1804,16 @@ function SdrCampaign({ setActiveTab }) {
                   <div className="p-12 text-center text-gray-500 bg-white/[0.02] border border-white/5 rounded-2xl space-y-4">
                     <Users size={36} className="mx-auto opacity-30 text-purple-400" />
                     <div>
-                      <p className="text-sm font-semibold text-gray-300">Nenhum estabelecimento encontrado com os filtros atuais.</p>
-                      <p className="text-xs text-gray-500 mt-1">Cadastre o seu próprio WhatsApp ou um número de teste para validar o disparo e a abordagem 4C agora mesmo.</p>
+                      <p className="text-sm font-semibold text-gray-300">
+                        {leads.length > 0 && leads.filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5).length === 0
+                          ? `Você tem ${leads.length} leads na base, mas nenhum veio com telefone/WhatsApp válido.`
+                          : 'Nenhum estabelecimento encontrado com os filtros atuais.'}
+                      </p>
+                      <p className="text-xs text-gray-500 mt-1">
+                        {leads.length > 0 && leads.filter(l => l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5).length === 0
+                          ? 'Exclua esses leads sem telefone e faça uma nova extração em "Nova Análise" — agora o sistema abre cada ficha do Maps para puxar o WhatsApp real!'
+                          : 'Cadastre o seu próprio WhatsApp ou um número de teste para validar o disparo e a abordagem agora mesmo.'}
+                      </p>
                     </div>
                     <button
                       type="button"

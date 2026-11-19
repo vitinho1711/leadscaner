@@ -188,14 +188,19 @@ export default function LeadScannerSettings() {
     setTestingAi(false);
   };
 
-  const handleReconnect = async () => {
+  const handleReconnect = async (resetSession = false) => {
+    const shouldReset = resetSession === true;
     setIsReconnecting(true);
     setWaData({ status: 'STARTING', qr: null, error: null });
     try {
       const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       await fetch('/api/whatsapp/reconnect', { 
         method: 'POST',
-        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ resetSession: shouldReset })
       });
     } catch (e) {
       alert('Erro ao tentar reconectar.');
@@ -537,7 +542,9 @@ export default function LeadScannerSettings() {
                     </div>
                     <div>
                       <h4 className="font-bold text-lg text-white">WhatsApp Conectado</h4>
-                      <p className="text-xs text-gray-400 mt-1">O robô está pronto para disparar campanhas e mensagens.</p>
+                      <p className="text-xs text-gray-400 mt-1">
+                        {waData.phone ? `Número ativo: +${waData.phone} • ` : ''}O robô está pronto para disparar campanhas e mensagens.
+                      </p>
                     </div>
                     <button 
                       onClick={handleDisconnect} 
@@ -561,7 +568,7 @@ export default function LeadScannerSettings() {
                     </div>
                     <div className="pt-2">
                       <button
-                        onClick={handleReconnect}
+                        onClick={() => handleReconnect(true)}
                         disabled={isReconnecting}
                         className="px-4 py-2 text-xs font-bold text-gray-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all"
                       >
@@ -602,19 +609,31 @@ export default function LeadScannerSettings() {
                     <div>
                       <h4 className="font-bold text-lg text-white">WhatsApp Desconectado</h4>
                       <p className="text-xs text-gray-400 mt-1">Inicie uma nova sessão para conectar seu número de WhatsApp.</p>
+                      <p className="text-[11px] text-amber-300/80 mt-2 max-w-md mx-auto">
+                        Se no seu celular o aparelho ainda aparecer como conectado em <strong>Aparelhos Conectados</strong>, desconecte-o no celular e clique em <strong>Limpar Sessão e Novo QR</strong>.
+                      </p>
                       {waData.error && (
                         <p className="text-xs text-red-400 mt-2 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-1.5 max-w-md mx-auto">
                           {waData.error}
                         </p>
                       )}
                     </div>
-                    <button 
-                      onClick={handleReconnect} 
-                      disabled={isReconnecting}
-                      className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)]"
-                    >
-                      Conectar WhatsApp
-                    </button>
+                    <div className="flex flex-wrap items-center justify-center gap-3">
+                      <button 
+                        onClick={() => handleReconnect(false)} 
+                        disabled={isReconnecting}
+                        className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)]"
+                      >
+                        Conectar WhatsApp
+                      </button>
+                      <button 
+                        onClick={() => handleReconnect(true)} 
+                        disabled={isReconnecting}
+                        className="px-4 py-2.5 bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 rounded-xl text-xs font-bold transition-all"
+                      >
+                        🔄 Limpar Sessão e Novo QR
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
