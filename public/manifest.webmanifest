@@ -1,11 +1,11 @@
 {
+  "id": "/",
   "name": "Lead Scanner",
   "short_name": "Lead Scanner",
   "description": "Prospecção comercial inteligente, qualificação de leads e SDR mobile.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait",
   "background_color": "#0a0b14",
   "theme_color": "#7C3AED",

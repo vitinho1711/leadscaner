@@ -171,7 +171,15 @@ const app = express();
 app.set('trust proxy', 1); // Suporte a Vercel e Render Proxies (IPs reais)
 app.use(helmet({
   contentSecurityPolicy: false, // Desabilitado para não quebrar o React no front
+  crossOriginResourcePolicy: { policy: 'cross-origin' }, // Permite WebAPK / PWA carregar ícones e manifest no Android/iOS
+  crossOriginEmbedderPolicy: false
 }));
+app.use((req, res, next) => {
+  if (req.path === '/sw.js' || req.path === '/manifest.webmanifest') {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  }
+  next();
+});
 app.use(compression());
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
