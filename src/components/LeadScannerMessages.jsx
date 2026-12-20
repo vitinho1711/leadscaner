@@ -297,8 +297,10 @@ export default function LeadScannerMessages({ planInfo, userTier }) {
                 ))}
                 <input 
                   type="number" 
+                  inputMode="numeric"
                   value={batchCount} 
-                  onChange={e => setBatchCount(Math.min(100, Math.max(1, parseInt(e.target.value) || 1)))} 
+                  onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setBatchCount(v === '' ? '' : Math.min(100, Number(v))); }}
+                  onBlur={() => { if (batchCount === '' || Number(batchCount) < 1) setBatchCount(1); }}
                   className="bg-black/40 border border-emerald-500/20 rounded-xl px-3 text-center text-sm text-white focus:outline-none focus:border-emerald-500/50 transition-colors" 
                   style={{ width: '70px' }}
                   min={1}

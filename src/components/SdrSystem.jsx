@@ -2305,7 +2305,7 @@ function SdrCampaign({ setActiveTab }) {
                       <input 
                         type="number" 
                         value={settings.delayMin} 
-                        onChange={e => setSettings(s => ({ ...s, delayMin: +e.target.value }))} 
+                        onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setSettings(s => ({ ...s, delayMin: v === '' ? '' : Number(v) })); }} onBlur={() => setSettings(s => ({ ...s, delayMin: s.delayMin === '' ? 15 : Number(s.delayMin) }))}
                         className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
                         placeholder="Mín" 
                       />
@@ -2313,7 +2313,7 @@ function SdrCampaign({ setActiveTab }) {
                       <input 
                         type="number" 
                         value={settings.delayMax} 
-                        onChange={e => setSettings(s => ({ ...s, delayMax: +e.target.value }))} 
+                        onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setSettings(s => ({ ...s, delayMax: v === '' ? '' : Number(v) })); }} onBlur={() => setSettings(s => ({ ...s, delayMax: s.delayMax === '' ? 45 : Number(s.delayMax) }))}
                         className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
                         placeholder="Máx" 
                       />
@@ -2326,7 +2326,7 @@ function SdrCampaign({ setActiveTab }) {
                       <input 
                         type="number" 
                         value={settings.batchSize} 
-                        onChange={e => setSettings(s => ({ ...s, batchSize: +e.target.value }))} 
+                        onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setSettings(s => ({ ...s, batchSize: v === '' ? '' : Number(v) })); }} onBlur={() => setSettings(s => ({ ...s, batchSize: s.batchSize === '' ? 10 : Number(s.batchSize) }))}
                         className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
                       />
                     </div>
@@ -2335,7 +2335,7 @@ function SdrCampaign({ setActiveTab }) {
                       <input 
                         type="number" 
                         value={settings.batchPause} 
-                        onChange={e => setSettings(s => ({ ...s, batchPause: +e.target.value }))} 
+                        onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setSettings(s => ({ ...s, batchPause: v === '' ? '' : Number(v) })); }} onBlur={() => setSettings(s => ({ ...s, batchPause: s.batchPause === '' ? 5 : Number(s.batchPause) }))}
                         className="w-full bg-black/50 border border-white/10 rounded-lg px-2.5 py-1 text-xs text-white" 
                       />
                     </div>

@@ -319,7 +319,7 @@ export default function LeadScannerAnalysis({ setActiveTab }) {
                 <div className="space-y-1.5">
                   <label className="text-xs font-medium text-gray-400">Limite de leads</label>
                   <input 
-                    type="number" value={limite} onChange={e => setLimite(Number(e.target.value))} min={10} max={500}
+                    type="number" inputMode="numeric" value={limite} onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setLimite(v === '' ? '' : Number(v)); }} onBlur={() => { if (limite === '' || Number(limite) < 1) setLimite(20); }} min={10} max={500}
                     className="w-full px-4 py-3 bg-black/50 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:border-purple-500/50"
                   />
                 </div>

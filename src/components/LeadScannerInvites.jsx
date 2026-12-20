@@ -362,7 +362,8 @@ export default function LeadScannerInvites() {
                   <input
                     type="number"
                     value={form.trialDays}
-                    onChange={(e) => setForm({ ...form, trialDays: Math.min(30, Math.max(1, +e.target.value)) })}
+                    onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setForm({ ...form, trialDays: v === '' ? '' : Number(v) }); }}
+                    onBlur={() => setForm(f => ({ ...f, trialDays: Math.min(30, Math.max(1, Number(f.trialDays) || 7)) }))}
                     min={1}
                     max={30}
                     className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-purple-500 transition-colors"
@@ -376,7 +377,8 @@ export default function LeadScannerInvites() {
                     <input
                       type="number"
                       value={form.maxLeads}
-                      onChange={(e) => setForm({ ...form, maxLeads: Math.min(500, Math.max(10, +e.target.value)) })}
+                      onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setForm({ ...form, maxLeads: v === '' ? '' : Number(v) }); }}
+                      onBlur={() => setForm(f => ({ ...f, maxLeads: Math.min(500, Math.max(10, Number(f.maxLeads) || 50)) }))}
                       min={10}
                       max={500}
                       className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-purple-500 transition-colors"
@@ -387,7 +389,8 @@ export default function LeadScannerInvites() {
                     <input
                       type="number"
                       value={form.maxMessagesPerDay}
-                      onChange={(e) => setForm({ ...form, maxMessagesPerDay: Math.min(100, Math.max(5, +e.target.value)) })}
+                      onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setForm({ ...form, maxMessagesPerDay: v === '' ? '' : Number(v) }); }}
+                      onBlur={() => setForm(f => ({ ...f, maxMessagesPerDay: Math.min(100, Math.max(5, Number(f.maxMessagesPerDay) || 20)) }))}
                       min={5}
                       max={100}
                       className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-purple-500 transition-colors"
@@ -401,7 +404,8 @@ export default function LeadScannerInvites() {
                     <input
                       type="number"
                       value={form.maxScrapesPerDay}
-                      onChange={(e) => setForm({ ...form, maxScrapesPerDay: Math.min(20, Math.max(1, +e.target.value)) })}
+                      onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setForm({ ...form, maxScrapesPerDay: v === '' ? '' : Number(v) }); }}
+                      onBlur={() => setForm(f => ({ ...f, maxScrapesPerDay: Math.min(20, Math.max(1, Number(f.maxScrapesPerDay) || 5)) }))}
                       min={1}
                       max={20}
                       className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-purple-500 transition-colors"
@@ -412,7 +416,8 @@ export default function LeadScannerInvites() {
                     <input
                       type="number"
                       value={form.expiresInHours}
-                      onChange={(e) => setForm({ ...form, expiresInHours: Math.min(720, Math.max(1, +e.target.value)) })}
+                      onChange={(e) => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setForm({ ...form, expiresInHours: v === '' ? '' : Number(v) }); }}
+                      onBlur={() => setForm(f => ({ ...f, expiresInHours: Math.min(720, Math.max(1, Number(f.expiresInHours) || 24)) }))}
                       min={1}
                       max={720}
                       className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-purple-500 transition-colors"

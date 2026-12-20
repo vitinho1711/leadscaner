@@ -309,10 +309,12 @@ export default function LeadScannerInstagram({ setActiveTab }) {
                 <label className="text-xs text-gray-400 block mb-1">Qtd.</label>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1}
                   max={50}
                   value={limit}
-                  onChange={e => setLimit(Number(e.target.value) || 15)}
+                  onChange={e => { const v = e.target.value.replace(/^0+(?=\d)/, ''); setLimit(v === '' ? '' : Number(v)); }}
+                  onBlur={() => { if (limit === '' || Number(limit) < 1) setLimit(15); }}
                   className="w-full px-2.5 py-2.5 bg-black/50 border border-white/10 rounded-xl text-sm text-white focus:outline-none focus:border-pink-500/50"
                 />
               </div>
