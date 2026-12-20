@@ -42,9 +42,19 @@ data/
 
 # Arquivos temporários
 *.txt
+*.bak
 scratch_grep.py
 ~
 ~/
 scratch/
+backups/
+videos/
+my-video/
+criativos leadscaners/
+gemini-skills/
+proposals/
+.agents/
+cold_calls.json
+script_funnels.json
 
 .vercel

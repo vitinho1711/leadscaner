@@ -7,6 +7,18 @@ node_modules
 .wwebjs_auth/**
 .wwebjs_cache
 .wwebjs_cache/**
+backups
+backups/**
+logs
+logs/**
+videos
+videos/**
+my-video
+my-video/**
+proposals
+proposals/**
+gemini-skills
+gemini-skills/**
 criativos leadscaners
 criativos leadscaners/**
 data
@@ -14,6 +26,7 @@ data/**
 dist
 dist-ssr
 *.log
+*.bak
 *.mp4
 *.mp3
 *.webm
@@ -24,4 +37,6 @@ users.json
 history.json
 campaign_templates.json
 invites.json
+cold_calls.json
+script_funnels.json
 scratch*

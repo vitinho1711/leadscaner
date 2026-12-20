@@ -36,7 +36,7 @@ const NICHES = [
   'Photographers', 'Car Dealerships', 'Local Services'
 ];
 
-export default function LeadScannerInternational() {
+export default function LeadScannerInternational({ setActiveTab }) {
   const [country, setCountry] = useState('US');
   const [state, setState] = useState('');
   const [city, setCity] = useState('');
@@ -148,8 +148,8 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
     try {
       const selectedCountry = COUNTRIES.find(c => c.code === country);
       const locationString = city + ', ' + (state ? state + ', ' : '') + selectedCountry.name;
-      const token = localStorage.getItem('sdr_jwt_token');
-      const res = await fetch('/api/scrape?query=' + encodeURIComponent(niche) + '&location=' + encodeURIComponent(locationString) + '&limit=50&onlyWithoutSite=false', {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      const res = await fetch('/api/scrape?query=' + encodeURIComponent(niche) + '&location=' + encodeURIComponent(locationString) + '&limit=50&onlyWithoutSite=false&isInternational=true&country=' + encodeURIComponent(selectedCountry.code) + '&currency=' + encodeURIComponent(selectedCountry.currency), {
         headers: token ? { 'Authorization': 'Bearer ' + token } : {}
       });
       const json = await res.json();
@@ -159,11 +159,17 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
         return;
       }
       const scraped = json.data || [];
+      const prefixDigits = selectedCountry.prefix.replace(/\D/g, '');
       const formattedLeads = scraped.map((lead, index) => {
-        const ratingNum = parseFloat(lead.rating) || 0;
+        const ratingNum = parseFloat(lead.rating || lead.nota) || 0;
         const reviewsNum = parseInt(lead.reviews) || 0;
         const hasSite = lead.site && lead.site.length > 5;
         const hasInsta = lead.instagram && lead.instagram.length > 3;
+        const rawPhone = (lead.telefone && lead.telefone !== 'não informado')
+          ? lead.telefone
+          : ((lead.whatsapp && lead.whatsapp !== 'não informado') ? lead.whatsapp : '');
+        const digitsOnly = String(rawPhone).replace(/\D/g, '');
+        const intlDigits = digitsOnly ? (digitsOnly.startsWith(prefixDigits) ? digitsOnly : prefixDigits + digitsOnly) : '';
         let score = 30;
         const reasons = [];
         if (!hasSite) { score += 35; reasons.push('No website'); }
@@ -171,7 +177,7 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
         if (ratingNum >= 4.5) { score += 10; reasons.push('Great rating'); }
         if (hasInsta) { score += 10; reasons.push('Instagram active'); }
         return {
-          id: 'int-real-' + index,
+          id: lead.id || ('int-real-' + index),
           company_name: lead.nome || 'Empresa Desconhecida',
           country: selectedCountry.code,
           country_code: selectedCountry.code,
@@ -179,8 +185,8 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
           city: city,
           address: lead.endereco || locationString,
           category: niche,
-          phone: lead.telefone || '',
-          phone_international: lead.telefone ? selectedCountry.prefix + lead.telefone.replace(/\D/g, '') : '',
+          phone: rawPhone,
+          phone_international: intlDigits ? '+' + intlDigits : '',
           email: lead.email || '',
           website: hasSite ? lead.site : null,
           has_website: hasSite,
@@ -207,6 +213,13 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
         };
       });
       setLeads(formattedLeads);
+      const validIds = formattedLeads
+        .filter(l => (l.phone_international || l.phone || '').replace(/\D/g, '').length > 5 && !String(l.id).startsWith('int-real-'))
+        .map(l => l.id);
+      if (validIds.length > 0) {
+        sessionStorage.setItem('preSelectedLeads', JSON.stringify(validIds));
+        localStorage.setItem('preSelectedLeads', JSON.stringify(validIds));
+      }
     } catch (err) {
       alert('Falha ao conectar com o servidor local.');
     } finally {
@@ -238,6 +251,7 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
     setIsSaving(true);
     try {
       const leadsToSave = leads.filter(l => selectedLeads.includes(l.id)).map(l => ({
+        id: l.id && !String(l.id).startsWith('int-real-') ? l.id : undefined,
         nome: l.company_name,
         nicho: l.category,
         cidade: l.city,
@@ -245,6 +259,9 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
         telefone: l.phone_international || l.phone,
         whatsapp: (l.phone_international || l.phone || '').replace(/\D/g, '') || 'não informado',
         site: l.website,
+        hasSite: Boolean(l.has_website),
+        siteType: l.has_website ? 'WEBSITE' : 'NONE',
+        siteStatus: l.has_website ? 'COM_SITE' : 'SEM_SITE',
         instagram: l.instagram,
         facebook: l.facebook,
         rating: l.google_rating,
@@ -252,10 +269,12 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
         status: 'NOVO',
         score: l.opportunity_score,
         tags: l.tags,
+        country: l.country,
+        currency: l.currency,
         isInternational: true
       }));
 
-      const token = localStorage.getItem('sdr_jwt_token');
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       const res = await fetch('/api/leads', {
         method: 'POST',
         headers: {
@@ -333,6 +352,24 @@ Armé una demostración de un sistema que ayuda a captar esos clientes. ¿Quiere
           <p className="text-gray-400">Encontre, qualifique e prospecte empresas no mundo inteiro.</p>
         </div>
         <div className="flex gap-3">
+          {leads.length > 0 && (
+            <button
+              onClick={() => {
+                const validIds = (selectedLeads.length > 0
+                  ? leads.filter(l => selectedLeads.includes(l.id))
+                  : leads
+                ).filter(l => (l.phone_international || l.phone || '').replace(/\D/g, '').length > 5 && !String(l.id).startsWith('int-real-')).map(l => l.id);
+                if (validIds.length > 0) {
+                  sessionStorage.setItem('preSelectedLeads', JSON.stringify(validIds));
+                  localStorage.setItem('preSelectedLeads', JSON.stringify(validIds));
+                }
+                if (setActiveTab) setActiveTab('campanhas');
+              }}
+              className="flex items-center gap-2 px-4 py-2 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold rounded-xl transition shadow-lg shadow-emerald-500/20"
+            >
+              🚀 Iniciar Campanha Automática (Inglês)
+            </button>
+          )}
           <button onClick={handleExportCSV} className="flex items-center gap-2 px-4 py-2 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition">
             <Download size={16} /> Exportar CSV
           </button>

@@ -6,6 +6,18 @@ import App from './App.jsx'
 const originalFetch = window.fetch;
 const BACKEND_RENDER_URL = 'https://leadscaner.onrender.com';
 
+// Só ativa fallback direto para o Render quando o frontend está hospedado na Vercel.
+// Em localhost, túneis Cloudflare (*.trycloudflare.com) ou VPS própria, NUNCA redireciona /api para o Render
+// para evitar conflito de sessão/QR Code entre dois servidores diferentes!
+function shouldUseRenderFallback() {
+  try {
+    const host = (window.location.hostname || '').toLowerCase();
+    return host.endsWith('.vercel.app');
+  } catch (e) {
+    return false;
+  }
+}
+
 window.fetch = async function (resource, config) {
   const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
   config = config || {};
@@ -26,8 +38,8 @@ window.fetch = async function (resource, config) {
   try {
     response = await originalFetch(resource, config);
   } catch (netErr) {
-    // If request to local proxy failed and it is an /api call, try direct Render backend!
-    if (typeof resource === 'string' && resource.startsWith('/api/')) {
+    // If request to Vercel proxy failed and it is an /api call, try direct Render backend!
+    if (shouldUseRenderFallback() && typeof resource === 'string' && resource.startsWith('/api/')) {
       try {
         console.warn(`[Proxy Fallback] Tentando conexão direta com backend Render para ${resource}...`);
         const directUrl = `${BACKEND_RENDER_URL}${resource}`;
@@ -41,7 +53,7 @@ window.fetch = async function (resource, config) {
   }
 
   // If Vercel returns 429 Too Many Requests, 502 Bad Gateway, 503 or 504 Gateway Timeout, retry directly on Render
-  if (response && [429, 502, 503, 504].includes(response.status) && typeof resource === 'string' && resource.startsWith('/api/')) {
+  if (shouldUseRenderFallback() && response && [429, 502, 503, 504].includes(response.status) && typeof resource === 'string' && resource.startsWith('/api/')) {
     try {
       console.warn(`[Proxy Fallback ${response.status}] Tentando reconectar direto no Render: ${resource}...`);
       const directUrl = `${BACKEND_RENDER_URL}${resource}`;

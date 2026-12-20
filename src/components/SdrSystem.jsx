@@ -14,6 +14,11 @@ import LeadScannerQuickCrm from './LeadScannerQuickCrm';
 import SiteBuilderView from './SiteBuilder/SiteBuilderView';
 import LeadScannerGringaLeads from './LeadScannerGringaLeads';
 import LeadScannerInternational from './LeadScannerInternational';
+import LeadScannerInstagram from './LeadScannerInstagram';
+import LeadScannerColdCall from './LeadScannerColdCall';
+import SdrScriptFunnelBuilder from './SdrScriptFunnelBuilder';
+import AlphaVortexControlPanel from './AlphaVortexControlPanel';
+import Instagram from './InstagramIcon';
 import { 
   Bot, MessageSquare, PieChart, Users, TrendingUp, Calendar, Clock, 
   CheckCircle, Zap, ShieldCheck, ChevronRight, Activity, Bell, Send,
@@ -37,18 +42,26 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
   }, []);
 
   // Global WA Fetch
+  const globalWaStatusRef = useRef('CONNECTING');
   useEffect(() => {
+    let cancelled = false;
     let timeoutId;
+    let consecutiveErrors = 0;
+
     const fetchWa = async () => {
       try {
-        const token = localStorage.getItem('sdr_jwt_token');
-        const res = await fetch('/api/whatsapp/status', {
+        const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+        const res = await fetch('/api/whatsapp/status?t=' + Date.now(), {
+          cache: 'no-store',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
+        if (cancelled) return;
         if (res.ok) {
+          consecutiveErrors = 0;
           const data = await res.json();
+          globalWaStatusRef.current = data.status;
           setGlobalWaData(prev => {
-            if (prev?.status === data.status && prev?.qr === data.qr) return prev;
+            if (prev?.status === data.status && prev?.qr === data.qr && prev?.phone === data.phone && prev?.error === data.error) return prev;
             return data;
           });
           if (data.status === 'CONNECTED') {
@@ -58,19 +71,32 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
           window.dispatchEvent(new CustomEvent('auth:expired'));
           return;
         } else {
-          setGlobalWaData(prev => prev?.status === 'DISCONNECTED' ? prev : { status: 'DISCONNECTED', qr: null });
+          consecutiveErrors++;
+          if (consecutiveErrors >= 3) {
+            globalWaStatusRef.current = 'DISCONNECTED';
+            setGlobalWaData(prev => prev?.status === 'DISCONNECTED' ? prev : { status: 'DISCONNECTED', qr: null });
+          }
         }
       } catch(e) {
-        setGlobalWaData(prev => prev?.status === 'DISCONNECTED' ? prev : { status: 'DISCONNECTED', qr: null });
+        consecutiveErrors++;
+        if (!cancelled && consecutiveErrors >= 3) {
+          globalWaStatusRef.current = 'DISCONNECTED';
+          setGlobalWaData(prev => prev?.status === 'DISCONNECTED' ? prev : { status: 'DISCONNECTED', qr: null });
+        }
       }
 
-      const pollDelay = (globalWaData?.status === 'STARTING' || globalWaData?.status === 'CONNECTING') ? 2000 : 4500;
+      if (cancelled) return;
+      const st = globalWaStatusRef.current;
+      const pollDelay = (st === 'STARTING' || st === 'CONNECTING' || st === 'QR_READY') ? 2000 : 4500;
       timeoutId = setTimeout(fetchWa, pollDelay);
     };
 
     fetchWa();
-    return () => clearTimeout(timeoutId);
-  }, [globalWaData?.status]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, []);
 
   return (
     <div className="sdr-system flex h-full bg-[#0a0a0a] text-white overflow-hidden" style={{fontFamily: 'Inter, sans-serif'}}>
@@ -98,6 +124,24 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'nova_analise' ? 'bg-gradient-to-r from-purple-600/20 to-blue-600/20 text-purple-400 border border-purple-500/20 shadow-[0_0_10px_rgba(124,58,237,0.1)]' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
           >
             <PlusCircle size={18} /> Nova Análise
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('instagram_scanner')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'instagram_scanner' ? 'bg-gradient-to-r from-pink-600/25 to-purple-600/25 text-pink-300 border border-pink-500/40 shadow-[0_0_15px_rgba(236,72,153,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <Instagram size={18} className={activeTab === 'instagram_scanner' ? 'text-pink-400' : 'text-pink-500'} />
+            <span className="flex-1 text-left">Instagram Scanner</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-pink-500/20 text-pink-300 uppercase border border-pink-500/30">Novo</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('cold_call')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'cold_call' ? 'bg-gradient-to-r from-cyan-600/25 to-blue-600/25 text-cyan-300 border border-cyan-500/40 shadow-[0_0_15px_rgba(6,182,212,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <PhoneCall size={18} className={activeTab === 'cold_call' ? 'text-cyan-400' : 'text-cyan-500'} />
+            <span className="flex-1 text-left">Central de Cold Call</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 uppercase border border-cyan-500/30">Novo</span>
           </button>
 
           <button 
@@ -155,6 +199,24 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
             className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'chat' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/20 shadow-[0_0_10px_rgba(59,130,246,0.15)]' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
           >
             <MessageSquare size={18} /> Conversa IA
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('sales_ai_panel')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'sales_ai_panel' ? 'bg-gradient-to-r from-purple-600/30 to-cyan-600/30 text-purple-200 border border-purple-500/40 shadow-[0_0_15px_rgba(168,85,247,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <Bot size={18} className={activeTab === 'sales_ai_panel' ? 'text-purple-300' : 'text-purple-400'} />
+            <span className="flex-1 text-left">Painel Sales AI</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-purple-500/20 text-purple-300 uppercase border border-purple-500/30">A–G</span>
+          </button>
+
+          <button 
+            onClick={() => setActiveTab('funil_scripts')}
+            className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all duration-200 text-sm font-medium ${activeTab === 'funil_scripts' ? 'bg-gradient-to-r from-emerald-600/30 to-purple-600/30 text-emerald-300 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.2)] font-bold' : 'text-gray-400 hover:bg-white/5 hover:text-white border border-transparent'}`}
+          >
+            <Target size={18} className={activeTab === 'funil_scripts' ? 'text-emerald-400' : 'text-emerald-500'} />
+            <span className="flex-1 text-left">Funil de Scripts</span>
+            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 uppercase border border-emerald-500/30">Do Zero</span>
           </button>
 
           <button 
@@ -245,11 +307,13 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
       <div className="flex-1 overflow-y-auto bg-[#0a0a0f] p-8 relative">
         {activeTab === 'dashboard' && <LeadScannerDashboard setActiveTab={setActiveTab} planInfo={planInfo} />}
         {activeTab === 'nova_analise' && <LeadScannerAnalysis setActiveTab={setActiveTab} />}
+        {activeTab === 'instagram_scanner' && <LeadScannerInstagram setActiveTab={setActiveTab} />}
+        {activeTab === 'cold_call' && <LeadScannerColdCall setActiveTab={setActiveTab} />}
         {activeTab === 'leads_qualificados' && <LeadScannerLeads setActiveTab={setActiveTab} userTier={userTier} />}
         {activeTab === 'crm_rapido' && <LeadScannerQuickCrm />}
         {activeTab === 'estudio_abordagens' && <SdrOutreachStudio setActiveTab={setActiveTab} />}
         {activeTab === 'site_builder' && <SiteBuilderView />}
-        {activeTab === 'prospeccao_internacional' && <LeadScannerInternational />}
+        {activeTab === 'prospeccao_internacional' && <LeadScannerInternational setActiveTab={setActiveTab} />}
         {activeTab === 'gringa_crm' && <LeadScannerGringaLeads setActiveTab={setActiveTab} userTier={userTier} />}
         {activeTab === 'historico' && <LeadScannerHistory />}
         {activeTab === 'mensagens' && <LeadScannerMessages planInfo={planInfo} userTier={userTier} />}
@@ -257,7 +321,9 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
         
 
         {activeTab === 'chat' && <SdrChat />}
+        {activeTab === 'sales_ai_panel' && <AlphaVortexControlPanel />}
         {activeTab === 'captura' && <SdrCapture />}
+        {activeTab === 'funil_scripts' && <SdrScriptFunnelBuilder setActiveTab={setActiveTab} />}
         {activeTab === 'campanhas' && <SdrCampaign setActiveTab={setActiveTab} />}
         {activeTab === 'prompts_site' && <SdrAiTraining />}
         {activeTab === 'playbook_sdr' && <SdrPlaybook />}
@@ -295,27 +361,32 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
                 <button
                   onClick={() => {
                     setGlobalWaData({ status: 'STARTING', qr: null });
-                    const token = localStorage.getItem('sdr_jwt_token');
-                    fetch('/api/whatsapp/reconnect', { method: 'POST', headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
+                    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+                    fetch('/api/whatsapp/reconnect', {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                      },
+                      body: JSON.stringify({ resetSession: true })
+                    });
                   }}
                   className="text-xs text-gray-400 hover:text-white underline block mx-auto transition-colors"
                 >
                   🔄 Gerar Novo QR Code
                 </button>
-                <a
-                  href="http://localhost:2785"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-xs text-blue-400 hover:text-blue-300 underline block mx-auto mt-1"
-                >
-                  🌐 Abrir Painel Direto OpenWA (Baileys)
-                </a>
               </div>
             ) : (globalWaData.status === 'STARTING' || globalWaData.status === 'CONNECTING') ? (
               <div className="flex flex-col items-center justify-center h-48 mb-6 bg-white/5 rounded-xl w-full border border-white/5 text-center p-4">
                 <RefreshCcw size={36} className="text-purple-400 animate-spin mb-3" />
-                <p className="text-white font-bold text-base">Iniciando WhatsApp...</p>
-                <p className="text-purple-300/80 text-xs mt-1">Carregando o WhatsApp Web. O QR Code aparecerá em aproximadamente 10 a 15 segundos.</p>
+                <p className="text-white font-bold text-base">
+                  {globalWaData.status === 'CONNECTING' ? 'Celular conectado! Sincronizando...' : 'Iniciando WhatsApp...'}
+                </p>
+                <p className="text-purple-300/80 text-xs mt-1">
+                  {globalWaData.status === 'CONNECTING'
+                    ? 'Aguarde alguns segundos enquanto o sistema finaliza a conexão.'
+                    : 'Carregando o WhatsApp Web. O QR Code aparecerá em aproximadamente 10 a 20 segundos.'}
+                </p>
                 <div className="w-48 h-1 bg-white/10 rounded-full mx-auto mt-4 overflow-hidden">
                   <div className="w-full h-full bg-gradient-to-r from-purple-500 to-emerald-400 animate-pulse"></div>
                 </div>
@@ -325,8 +396,15 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
                 <button 
                   onClick={() => {
                     setGlobalWaData({ status: 'STARTING', qr: null });
-                    const token = localStorage.getItem('sdr_jwt_token');
-                    fetch('/api/whatsapp/reconnect', { method: 'POST', headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
+                    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+                    fetch('/api/whatsapp/reconnect', {
+                      method: 'POST',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                      },
+                      body: JSON.stringify({ resetSession: false })
+                    });
                   }}
                   className="px-6 py-3 bg-purple-600 hover:bg-purple-500 rounded-xl text-white font-bold transition-colors shadow-[0_0_20px_rgba(168,85,247,0.3)]"
                 >
@@ -368,7 +446,8 @@ function SdrDashboard() {
     const fetchData = async () => {
       // 1. Fetch WhatsApp Status
       try {
-        const resWa = await fetch('/api/whatsapp/status');
+        const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+        const resWa = await fetch('/api/whatsapp/status?t=' + Date.now(), { headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
         if (resWa.ok) {
           const newWa = await resWa.json();
           setWaData(prev => (prev?.status === newWa?.status && prev?.qr === newWa?.qr) ? prev : newWa);
@@ -377,7 +456,8 @@ function SdrDashboard() {
       
       // 2. Fetch Lightweight Leads Stats (no heavy lead payload)
       try {
-        const resStats = await fetch('/api/leads/stats');
+        const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+        const resStats = await fetch('/api/leads/stats', { headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
         if (resStats.ok) {
           const stats = await resStats.json();
           setLeadStats(prev => {
@@ -396,7 +476,8 @@ function SdrDashboard() {
 
       // 3. Fetch Auto-Send Status
       try {
-        const resAuto = await fetch('/api/autosend/status');
+        const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+        const resAuto = await fetch('/api/autosend/status', { headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
         if (resAuto.ok) {
           const newAuto = await resAuto.json();
           setAutoSend(prev => (prev?.enabled === newAuto?.enabled && prev?.sentToday === newAuto?.sentToday) ? prev : newAuto);
@@ -405,14 +486,15 @@ function SdrDashboard() {
     };
     
     fetchData();
-    const interval = setInterval(fetchData, 8000);
+    const interval = setInterval(fetchData, 2500);
     return () => clearInterval(interval);
   }, []);
 
   const toggleAutoSend = async () => {
     setTogglingAuto(true);
     try {
-      const res = await fetch('/api/autosend/toggle', { method: 'POST' });
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      const res = await fetch('/api/autosend/toggle', { method: 'POST', headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
       if (res.ok) {
         const data = await res.json();
         setAutoSend(prev => ({ ...prev, enabled: data.enabled }));
@@ -425,7 +507,8 @@ function SdrDashboard() {
 
   const resetAutoStats = async () => {
     try {
-      await fetch('/api/autosend/reset-stats', { method: 'POST' });
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      await fetch('/api/autosend/reset-stats', { method: 'POST', headers: token ? { 'Authorization': `Bearer ${token}` } : {} });
     } catch (e) {}
   };
 
@@ -450,6 +533,8 @@ function SdrDashboard() {
             <span className="text-xs text-gray-400 font-bold uppercase tracking-wider mb-1">Status do Bot WhatsApp</span>
             {waData.status === 'CONNECTED' && <span className="text-emerald-400 font-bold flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></div> Conectado e Operando</span>}
             {waData.status === 'QR_READY' && <span className="text-orange-400 font-bold flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-orange-400 animate-pulse"></div> Aguardando Leitura</span>}
+            {waData.status === 'CONNECTING' && <span className="text-purple-400 font-bold flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-purple-400 animate-pulse"></div> Sincronizando WhatsApp...</span>}
+            {waData.status === 'STARTING' && <span className="text-blue-400 font-bold flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-blue-400 animate-pulse"></div> Iniciando WhatsApp...</span>}
             {waData.status === 'DISCONNECTED' && <span className="text-red-400 font-bold flex items-center gap-2"><div className="w-2 h-2 rounded-full bg-red-400"></div> Desconectado</span>}
           </div>
           
@@ -985,9 +1070,60 @@ function SdrCampaign({ setActiveTab }) {
   const [isSavingLead, setIsSavingLead] = useState(false);
   const [directSendingId, setDirectSendingId] = useState(null);
   const [directTestStatus, setDirectTestStatus] = useState(null); // { type: 'success' | 'error', message: '' }
+  const [activeFunnelInfo, setActiveFunnelInfo] = useState(null);
+  const [baseApproach, setBaseApproach] = useState(() => localStorage.getItem('sdr_base_approach_identity') || 'Oi, tudo bem? Vi a {empresa} em {cidade} e sei como depender de aplicativos de terceiros ou responder pedido manual no pico trava o delivery. Imagina seu cliente abrindo um cardápio próprio da {empresa} no celular e gerando muito mais pedidos no WhatsApp sem taxa. Posso te mostrar uma prévia gratuita sem compromisso?');
+  const [useBaseApproachIdentity, setUseBaseApproachIdentity] = useState(() => localStorage.getItem('sdr_use_base_approach') === 'true');
+  const [identityPreviews, setIdentityPreviews] = useState([]);
+  const [loadingIdentityPreviews, setLoadingIdentityPreviews] = useState(false);
+
+  const handleSaveBaseApproach = (val) => {
+    setBaseApproach(val);
+    localStorage.setItem('sdr_base_approach_identity', val);
+  };
+
+  const handleToggleBaseApproach = (checked) => {
+    setUseBaseApproachIdentity(checked);
+    localStorage.setItem('sdr_use_base_approach', checked ? 'true' : 'false');
+  };
+
+  const handlePreviewIdentityVariations = async () => {
+    if (!baseApproach.trim()) return alert('Escreva sua abordagem base primeiro.');
+    setLoadingIdentityPreviews(true);
+    try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      const sampleLead = leads.find(l => selectedLeads.has(l.id)) || leads[0] || { nome: 'Sabor da Brasa Delivery', nicho: 'hamburgueria', cidade: 'Belo Horizonte' };
+      const res = await fetch('/api/ai/preview-identity-variations', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ baseApproach, sampleLead, count: 5 })
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.variations)) {
+        setIdentityPreviews(data.variations);
+      }
+    } catch (e) {
+      console.error(e);
+    }
+    setLoadingIdentityPreviews(false);
+  };
 
   useEffect(() => {
     const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+    fetch('/api/funnels?t=' + Date.now(), {
+      headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+    })
+      .then(r => r.json())
+      .then(j => {
+        if (j?.success && Array.isArray(j.data)) {
+          const act = j.data.find(f => f.isActive) || null;
+          setActiveFunnelInfo(act);
+        }
+      })
+      .catch(() => {});
+
     fetch('/api/leads?t=' + Date.now(), {
       headers: token ? { 'Authorization': `Bearer ${token}` } : {}
     })
@@ -999,6 +1135,15 @@ function SdrCampaign({ setActiveTab }) {
             whatsapp: (l.whatsapp && l.whatsapp !== 'não informado') ? l.whatsapp : (l.telefone || l.whatsapp)
           }));
           setLeads(normalized); 
+          const savedMsgs = {};
+          normalized.forEach(l => {
+            if (l.personalizedMessage && String(l.personalizedMessage).trim()) {
+              savedMsgs[l.id] = l.personalizedMessage;
+            }
+          });
+          if (Object.keys(savedMsgs).length > 0) {
+            setPersonalizedMessages(prev => ({ ...savedMsgs, ...prev }));
+          }
           const pre = sessionStorage.getItem('preSelectedLeads') || localStorage.getItem('preSelectedLeads');
           let selected = new Set();
           if (pre) {
@@ -1030,10 +1175,12 @@ function SdrCampaign({ setActiveTab }) {
   }, []);
 
   useEffect(() => {
-    fetch('/api/whatsapp/campaign/status').then(r => r.json()).then(setCampaign).catch(() => {});
+    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+    const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
+    fetch('/api/whatsapp/campaign/status', { headers: authHeaders }).then(r => r.json()).then(setCampaign).catch(() => {});
     if (!campaign.isRunning) return;
     const interval = setInterval(() => {
-      fetch('/api/whatsapp/campaign/status').then(r => r.json()).then(setCampaign).catch(() => {});
+      fetch('/api/whatsapp/campaign/status', { headers: authHeaders }).then(r => r.json()).then(setCampaign).catch(() => {});
     }, 3000);
     return () => clearInterval(interval);
   }, [campaign.isRunning]);
@@ -1078,6 +1225,29 @@ function SdrCampaign({ setActiveTab }) {
     setPersonalizedMessages({});
   };
 
+  const toSlimLeadPayload = (l) => ({
+    id: l.id,
+    nome: l.nome,
+    nicho: l.nicho,
+    segmento: l.segmento,
+    cidade: l.cidade,
+    whatsapp: l.whatsapp,
+    telefone: l.telefone,
+    site: l.site,
+    siteUrl: l.siteUrl,
+    hasSite: l.hasSite,
+    semSite: l.semSite,
+    nota: l.nota,
+    rating: l.rating,
+    reviews: l.reviews,
+    bio: l.bio,
+    instagramHandle: l.instagramHandle,
+    origem: l.origem,
+    contato: l.contato,
+    country: l.country,
+    isInternational: l.isInternational
+  });
+
   // Geração em lote de abordagens personalizadas para cada estabelecimento selecionado
   const handleGenerateBatchPersonalized = async () => {
     const selected = leads.filter(l => selectedLeads.has(l.id) && l.whatsapp && String(l.whatsapp).replace(/\D/g, '').length > 5);
@@ -1085,7 +1255,7 @@ function SdrCampaign({ setActiveTab }) {
 
     setIsGeneratingPersonalized(true);
     try {
-      const token = localStorage.getItem('sdr_jwt_token');
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       const res = await fetch('/api/ai/generate-campaign-personalized-messages', {
         method: 'POST',
         headers: {
@@ -1093,10 +1263,11 @@ function SdrCampaign({ setActiveTab }) {
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
         body: JSON.stringify({
-          leads: selected,
+          leads: selected.map(toSlimLeadPayload),
           offerType,
           angle,
-          salesperson
+          salesperson,
+          baseApproach: useBaseApproachIdentity ? baseApproach.trim() : ''
         })
       });
       const data = await res.json();
@@ -1117,7 +1288,7 @@ function SdrCampaign({ setActiveTab }) {
   const handleRegenerateSingleLead = async (lead) => {
     setRegeneratingLeadId(lead.id);
     try {
-      const token = localStorage.getItem('sdr_jwt_token');
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       const res = await fetch('/api/ai/regenerate-lead-message', {
         method: 'POST',
         headers: {
@@ -1125,10 +1296,11 @@ function SdrCampaign({ setActiveTab }) {
           ...(token ? { 'Authorization': `Bearer ${token}` } : {})
         },
         body: JSON.stringify({
-          lead,
+          lead: toSlimLeadPayload(lead),
           offerType,
           angle,
-          salesperson
+          salesperson,
+          baseApproach: useBaseApproachIdentity ? baseApproach.trim() : ''
         })
       });
       const data = await res.json();
@@ -1352,7 +1524,8 @@ function SdrCampaign({ setActiveTab }) {
     if (!selected.length) return alert('Selecione pelo menos um estabelecimento com WhatsApp válido.');
 
     const leadsToSend = selected.map(lead => ({
-      ...lead,
+      ...toSlimLeadPayload(lead),
+      manuallyEditedMessage: lead.manuallyEditedMessage,
       personalizedMessage: personalizedMessages[lead.id] || ''
     }));
 
@@ -1392,7 +1565,11 @@ function SdrCampaign({ setActiveTab }) {
 
   const stopCampaign = async () => {
     try { 
-      await fetch('/api/whatsapp/campaign/stop', { method: 'POST' }); 
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      await fetch('/api/whatsapp/campaign/stop', {
+        method: 'POST',
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      }); 
     } catch (e) {}
   };
 
@@ -1537,6 +1714,45 @@ function SdrCampaign({ setActiveTab }) {
               )}
             </div>
           )}
+
+          {/* BANNER DE CONTROLE DE FUNIL DE SCRIPT (ZERO MENSAGENS ALEATÓRIAS) */}
+          <div className={`p-4 rounded-2xl border flex flex-wrap items-center justify-between gap-3 ${
+            activeFunnelInfo
+              ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+              : 'bg-purple-500/10 border-purple-500/30 text-purple-200'
+          }`}>
+            <div className="flex items-center gap-3">
+              <Target size={20} className={activeFunnelInfo ? 'text-emerald-400 shrink-0' : 'text-purple-400 shrink-0'} />
+              <div>
+                {activeFunnelInfo ? (
+                  <>
+                    <p className="text-xs font-extrabold text-white">
+                      🎯 Funil de Script Ativo: "{activeFunnelInfo.name}" ({activeFunnelInfo.steps?.length || 0} etapas)
+                    </p>
+                    <p className="text-[11px] text-emerald-300/90">
+                      A automação usará <strong>exatamente</strong> as etapas do seu funil no disparo e nas respostas — zero mensagens aleatórias!
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-xs font-extrabold text-white">
+                      💡 Quer usar um roteiro 100% fixo montado por você (sem mensagens aleatórias)?
+                    </p>
+                    <p className="text-[11px] text-purple-300/90">
+                      Monte seu <strong>Funil de Scripts do Zero</strong> etapa por etapa para que a campanha e o robô sigam apenas o seu funil.
+                    </p>
+                  </>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab && setActiveTab('funil_scripts')}
+              className="px-4 py-2 rounded-xl text-xs font-extrabold bg-white/10 hover:bg-white/20 border border-white/15 text-white transition-all whitespace-nowrap"
+            >
+              {activeFunnelInfo ? 'Editar Funil Ativo →' : '+ Montar Funil do Zero →'}
+            </button>
+          </div>
 
           {/* 1. SELEÇÃO DA OFERTA COMERCIAL & ÂNGULO 4C */}
           <div className="bg-gradient-to-br from-[#12121c] to-[#0c0c14] border border-white/10 rounded-2xl p-5 shadow-xl space-y-4">
@@ -1687,6 +1903,66 @@ function SdrCampaign({ setActiveTab }) {
                 ))}
               </div>
             </div>
+          </div>
+
+          {/* 1.5. ABORDAGEM BASE PRÓPRIA (CLONE DE IDENTIDADE — GERA VÁRIAS VARIAÇÕES COM O SEU DNA) */}
+          <div className="bg-[#121218] border border-amber-500/30 rounded-2xl p-5 space-y-3 shadow-xl">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  ✍️ Sua Abordagem Base (Identidade das Variações)
+                </h3>
+                <p className="text-xs text-gray-400">
+                  Escreva 1 única abordagem com a sua cara (pode usar <code className="text-amber-300">{'{empresa}'}</code>, <code className="text-amber-300">{'{cidade}'}</code> e <code className="text-amber-300">{'{nicho}'}</code>). O sistema cria variações únicas para cada empresa mantendo a mesma identidade.
+                </p>
+              </div>
+              <label className="flex items-center gap-2 cursor-pointer shrink-0 bg-black/40 px-3 py-1.5 rounded-xl border border-amber-500/30">
+                <input
+                  type="checkbox"
+                  checked={useBaseApproachIdentity}
+                  onChange={e => handleToggleBaseApproach(e.target.checked)}
+                  className="accent-amber-500 w-4 h-4"
+                />
+                <span className="text-xs font-bold text-amber-200">
+                  {useBaseApproachIdentity ? 'Ativo nos disparos' : 'Ativar minha abordagem base'}
+                </span>
+              </label>
+            </div>
+
+            <textarea
+              rows={3}
+              value={baseApproach}
+              onChange={e => handleSaveBaseApproach(e.target.value)}
+              placeholder="Escreva aqui sua abordagem modelo..."
+              className="w-full bg-black/50 border border-white/15 rounded-xl p-3 text-xs text-white focus:outline-none focus:border-amber-500"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePreviewIdentityVariations}
+                disabled={loadingIdentityPreviews}
+                className="px-3.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-xs font-bold text-amber-200 flex items-center gap-1.5"
+              >
+                <Sparkles size={13} /> {loadingIdentityPreviews ? 'Gerando 5 variações...' : 'Ver 5 Variações com Essa Identidade'}
+              </button>
+              {useBaseApproachIdentity && (
+                <span className="text-[11px] text-emerald-300 font-semibold">
+                  ✓ Ao clicar em "Gerar Mensagens IA", cada empresa receberá uma variação exclusiva baseada neste texto!
+                </span>
+              )}
+            </div>
+
+            {identityPreviews.length > 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-2 border-t border-white/10">
+                {identityPreviews.map(v => (
+                  <div key={v.indice} className="p-2.5 rounded-xl bg-black/40 border border-white/10 text-[11px] text-gray-200">
+                    <span className="text-amber-300 font-bold block mb-1">Variação #{v.indice}</span>
+                    {v.mensagem}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* 2. BARRA DE AÇÃO EM LOTE: GERAR MENSAGENS PERSONALIZADAS */}

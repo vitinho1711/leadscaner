@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Settings, Save, Server, Globe, Key, Shield, MessageSquare, 
   Bot, Database, RefreshCcw, LogOut, Eye, EyeOff, CheckCircle2, AlertCircle, Sparkles, ExternalLink, Zap 
@@ -8,6 +8,8 @@ export default function LeadScannerSettings() {
   const [activeTab, setActiveTab] = useState('ia');
   const [waData, setWaData] = useState({ status: 'LOADING', qr: null });
   const [isReconnecting, setIsReconnecting] = useState(false);
+  const waStatusRef = useRef('LOADING');
+  const reconnectGuardUntilRef = useRef(0);
   const [apiConfig, setApiConfig] = useState({ 
     geminiApiKey: '',
     geminiModel: 'gemini-2.0-flash',
@@ -17,6 +19,13 @@ export default function LeadScannerSettings() {
     aiProvider: 'auto',
     enableAutoResponder: true, 
     aiTrainingPrompt: '',
+    instagramGraphToken: '',
+    instagramBusinessAccountId: '',
+    googleCseApiKey: '',
+    googleCseCx: '',
+    serperApiKey: '',
+    serpapiKey: '',
+    coldCallWebhookUrl: '',
     hasGeminiKey: false,
     hasOpenaiKey: false,
     hasGroqKey: false
@@ -30,9 +39,12 @@ export default function LeadScannerSettings() {
   const [showGroqKey, setShowGroqKey] = useState(false);
   const [testingAi, setTestingAi] = useState(false);
   const [testResult, setTestResult] = useState(null);
+  const [pairingPhone, setPairingPhone] = useState('');
+  const [pairingCode, setPairingCode] = useState('');
+  const [loadingPairingCode, setLoadingPairingCode] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem('sdr_jwt_token');
+    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
     const userStr = localStorage.getItem('sdr_user');
     if (userStr) {
       try {
@@ -55,23 +67,48 @@ export default function LeadScannerSettings() {
         }));
       })
       .catch(() => {});
+  }, []);
 
+  useEffect(() => {
+    let cancelled = false;
     let timeoutId;
+
     const checkWa = async () => {
       try {
         const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
         const res = await fetch('/api/whatsapp/status?t=' + Date.now(), {
+          cache: 'no-store',
           headers: token ? { 'Authorization': `Bearer ${token}` } : {}
         });
-        if (res.ok) setWaData(await res.json());
+        if (!cancelled && res.ok) {
+          const next = await res.json();
+          // Evita que uma resposta antiga de DISCONNECTED sobrescreva STARTING logo após o clique em Conectar
+          if (next.status === 'DISCONNECTED' && Date.now() < reconnectGuardUntilRef.current) {
+            // Aguarda o backend finalizar a transição para STARTING/QR_READY
+          } else {
+            waStatusRef.current = next.status;
+            setWaData(prev => (
+              prev?.status === next?.status &&
+              prev?.qr === next?.qr &&
+              prev?.phone === next?.phone &&
+              prev?.error === next?.error
+            ) ? prev : next);
+          }
+        }
       } catch (e) {}
 
-      const pollDelay = (waData?.status === 'STARTING' || isReconnecting) ? 1500 : 3000;
+      if (cancelled) return;
+      const st = waStatusRef.current;
+      const pollDelay = (st === 'STARTING' || st === 'CONNECTING' || st === 'QR_READY') ? 1500 : 3000;
       timeoutId = setTimeout(checkWa, pollDelay);
     };
+
     checkWa();
-    return () => clearTimeout(timeoutId);
-  }, [waData?.status, isReconnecting]);
+    return () => {
+      cancelled = true;
+      clearTimeout(timeoutId);
+    };
+  }, []);
 
   const handleSaveConfig = async () => {
     setIsSavingConfig(true);
@@ -112,7 +149,14 @@ export default function LeadScannerSettings() {
           openaiModel: apiConfig.openaiModel,
           aiProvider: apiConfig.aiProvider,
           autoResponder: apiConfig.enableAutoResponder, 
-          aiTrainingPrompt: apiConfig.aiTrainingPrompt 
+          aiTrainingPrompt: apiConfig.aiTrainingPrompt,
+          instagramGraphToken: apiConfig.instagramGraphToken,
+          instagramBusinessAccountId: apiConfig.instagramBusinessAccountId,
+          googleCseApiKey: apiConfig.googleCseApiKey,
+          googleCseCx: apiConfig.googleCseCx,
+          serperApiKey: apiConfig.serperApiKey,
+          serpapiKey: apiConfig.serpapiKey,
+          coldCallWebhookUrl: apiConfig.coldCallWebhookUrl
         })
       });
 
@@ -191,6 +235,8 @@ export default function LeadScannerSettings() {
   const handleReconnect = async (resetSession = false) => {
     const shouldReset = resetSession === true;
     setIsReconnecting(true);
+    reconnectGuardUntilRef.current = Date.now() + 5000;
+    waStatusRef.current = 'STARTING';
     setWaData({ status: 'STARTING', qr: null, error: null });
     try {
       const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
@@ -203,6 +249,7 @@ export default function LeadScannerSettings() {
         body: JSON.stringify({ resetSession: shouldReset })
       });
     } catch (e) {
+      reconnectGuardUntilRef.current = 0;
       alert('Erro ao tentar reconectar.');
     }
     setTimeout(() => setIsReconnecting(false), 2000);
@@ -210,6 +257,8 @@ export default function LeadScannerSettings() {
 
   const handleDisconnect = async () => {
     setIsReconnecting(true);
+    reconnectGuardUntilRef.current = 0;
+    waStatusRef.current = 'DISCONNECTED';
     setWaData({ status: 'DISCONNECTED', qr: null, error: null });
     try {
       const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
@@ -568,12 +617,70 @@ export default function LeadScannerSettings() {
                     </div>
                     <div className="pt-2">
                       <button
-                        onClick={() => handleReconnect(true)}
+                        onClick={() => { setPairingCode(''); handleReconnect(true); }}
                         disabled={isReconnecting}
                         className="px-4 py-2 text-xs font-bold text-gray-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all"
                       >
-                        🔄 Gerar Novo QR Code
+                        🔄 Limpar Sessão e Gerar Novo QR Code
                       </button>
+                    </div>
+
+                    {/* Opção alternativa: Pareamento por Código de 8 Dígitos (caso o celular recuse o QR Code) */}
+                    <div className="mt-4 pt-4 border-t border-white/10 max-w-sm mx-auto space-y-2.5 text-left">
+                      <p className="text-xs font-bold text-emerald-300 text-center">
+                        📱 Deu erro no QR? Conecte pelo Código de 8 Dígitos:
+                      </p>
+                      <p className="text-[11px] text-gray-400 text-center">
+                        No celular: Dispositivos conectados &gt; Conectar aparelho &gt; <strong>Conectar com número de telefone</strong>
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="tel"
+                          value={pairingPhone}
+                          onChange={e => setPairingPhone(e.target.value)}
+                          placeholder="DDD + Número (ex: 31999998888)"
+                          className="flex-1 bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          disabled={loadingPairingCode || !pairingPhone.trim()}
+                          onClick={async () => {
+                            setLoadingPairingCode(true);
+                            setPairingCode('');
+                            try {
+                              const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+                              const res = await fetch('/api/whatsapp/pairing-code', {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  ...(token ? { Authorization: `Bearer ${token}` } : {})
+                                },
+                                body: JSON.stringify({ phone: pairingPhone })
+                              });
+                              const j = await res.json();
+                              if (!res.ok || j.error) {
+                                alert(j.error || 'Erro ao gerar código.');
+                              } else {
+                                setPairingCode(j.code);
+                              }
+                            } catch {
+                              alert('Erro de conexão ao solicitar código.');
+                            } finally {
+                              setLoadingPairingCode(false);
+                            }
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold whitespace-nowrap disabled:opacity-40"
+                        >
+                          {loadingPairingCode ? 'Gerando...' : 'Gerar Código'}
+                        </button>
+                      </div>
+
+                      {pairingCode && (
+                        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-center">
+                          <p className="text-[10px] uppercase font-bold text-emerald-300 mb-1">Digite este código no seu WhatsApp:</p>
+                          <p className="text-2xl font-mono font-extrabold tracking-widest text-white">{pairingCode}</p>
+                        </div>
+                      )}
                     </div>
                   </div>
                 ) : (waData.status === 'STARTING' || waData.status === 'CONNECTING' || isReconnecting) ? (
@@ -583,10 +690,12 @@ export default function LeadScannerSettings() {
                     </div>
                     <div>
                       <h4 className="font-bold text-lg text-white">
-                        {waData.status === 'CONNECTING' ? 'Sincronizando WhatsApp...' : 'Iniciando WhatsApp...'}
+                        {waData.status === 'CONNECTING' ? 'Celular conectado! Sincronizando...' : 'Iniciando WhatsApp...'}
                       </h4>
                       <p className="text-xs text-purple-300/80 mt-1 max-w-sm mx-auto">
-                        Carregando o WhatsApp Web e gerando a sessão segura. O QR Code aparecerá em aproximadamente 10 a 20 segundos...
+                        {waData.status === 'CONNECTING'
+                          ? 'Aguarde alguns segundos enquanto o sistema finaliza a sincronização das conversas. Não clique em cancelar agora.'
+                          : 'Carregando o WhatsApp Web e gerando a sessão segura. O QR Code aparecerá em aproximadamente 10 a 20 segundos...'}
                       </p>
                     </div>
                     <div className="w-48 h-1.5 bg-white/10 rounded-full mx-auto overflow-hidden">
@@ -642,9 +751,11 @@ export default function LeadScannerSettings() {
 
           {/* Aba Extrator */}
           {activeTab === 'extrator' && (
-            <div className="bg-[#121216] border border-white/5 rounded-2xl p-6">
-              <h3 className="text-lg font-bold mb-4 flex items-center gap-2"><Globe size={20} className="text-blue-400" /> Extrator Automático</h3>
-              <p className="text-sm text-gray-400 mb-6">Configurações para o enriquecimento automático de dados de leads.</p>
+            <div className="bg-[#121216] border border-white/5 rounded-2xl p-6 space-y-6">
+              <div>
+                <h3 className="text-lg font-bold mb-1 flex items-center gap-2"><Globe size={20} className="text-blue-400" /> Extrator, Instagram Scanner & Telefonia</h3>
+                <p className="text-sm text-gray-400">Configure chaves opcionais de APIs autorizadas para aumentar o alcance e confiabilidade do Instagram Scanner e da Central de Cold Call.</p>
+              </div>
 
               <div className="space-y-4">
                 <div className="flex items-center justify-between p-4 bg-black/20 border border-white/5 rounded-xl">
@@ -655,6 +766,107 @@ export default function LeadScannerSettings() {
                   <div className="w-10 h-5 bg-blue-600 rounded-full relative cursor-pointer">
                     <div className="absolute right-1 top-0.5 w-4 h-4 bg-white rounded-full shadow"></div>
                   </div>
+                </div>
+
+                {/* Provedores Autorizados Instagram Scanner */}
+                <div className="p-4 bg-black/30 border border-pink-500/20 rounded-xl space-y-4">
+                  <div>
+                    <p className="text-sm font-bold text-pink-300">APIs Autorizadas — Instagram Scanner (Opcional)</p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">Sem essas chaves o scanner usa o índice de busca pública. Configurar Serper.dev, Google Custom Search ou Meta Graph API eleva a precisão e evita limites.</p>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Serper.dev API Key</label>
+                      <input
+                        type="password"
+                        value={apiConfig.serperApiKey || ''}
+                        onChange={(e) => setApiConfig({ ...apiConfig, serperApiKey: e.target.value })}
+                        placeholder="Chave Serper.dev (Google Search API)"
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">SerpAPI Key</label>
+                      <input
+                        type="password"
+                        value={apiConfig.serpapiKey || ''}
+                        onChange={(e) => setApiConfig({ ...apiConfig, serpapiKey: e.target.value })}
+                        placeholder="Chave SerpAPI (opcional)"
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Google Custom Search API Key</label>
+                      <input
+                        type="password"
+                        value={apiConfig.googleCseApiKey || ''}
+                        onChange={(e) => setApiConfig({ ...apiConfig, googleCseApiKey: e.target.value })}
+                        placeholder="AIza..."
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Google CSE Engine ID (CX)</label>
+                      <input
+                        type="text"
+                        value={apiConfig.googleCseCx || ''}
+                        onChange={(e) => setApiConfig({ ...apiConfig, googleCseCx: e.target.value })}
+                        placeholder="ID do mecanismo de busca (cx)"
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Meta Instagram Graph Token</label>
+                      <input
+                        type="password"
+                        value={apiConfig.instagramGraphToken || ''}
+                        onChange={(e) => setApiConfig({ ...apiConfig, instagramGraphToken: e.target.value })}
+                        placeholder="EAAG... (Business Discovery API)"
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Instagram Business Account ID</label>
+                      <input
+                        type="text"
+                        value={apiConfig.instagramBusinessAccountId || ''}
+                        onChange={(e) => setApiConfig({ ...apiConfig, instagramBusinessAccountId: e.target.value })}
+                        placeholder="Ex: 17841400000000000"
+                        className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-pink-500"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Integração Telefonia Cold Call */}
+                <div className="p-4 bg-black/30 border border-cyan-500/20 rounded-xl space-y-3">
+                  <div>
+                    <p className="text-sm font-bold text-cyan-300">Telefonia / VoIP — Central de Cold Call (Opcional)</p>
+                    <p className="text-[11px] text-gray-400 mt-0.5">Por padrão a discagem usa o discador nativo (`tel:`). Se desejar integrar com Twilio, Zenvia, Asterisk, 3CX ou n8n, informe um Webhook HTTPS para disparo de chamadas.</p>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Webhook de Discagem VoIP (HTTPS)</label>
+                    <input
+                      type="url"
+                      value={apiConfig.coldCallWebhookUrl || ''}
+                      onChange={(e) => setApiConfig({ ...apiConfig, coldCallWebhookUrl: e.target.value })}
+                      placeholder="https://seu-voip-ou-n8n.com/webhook/cold-call"
+                      className="w-full bg-black/50 border border-white/10 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveConfig}
+                    disabled={isSavingConfig}
+                    className="flex items-center gap-2 px-6 py-2.5 bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white rounded-xl text-xs font-extrabold transition-all disabled:opacity-50"
+                  >
+                    {isSavingConfig ? <RefreshCcw size={15} className="animate-spin" /> : <Save size={15} />}
+                    {isSavingConfig ? 'Salvando...' : 'Salvar Integrações'}
+                  </button>
                 </div>
               </div>
             </div>

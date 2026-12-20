@@ -29,9 +29,12 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
   const fetchLeads = async () => {
     setLoading(true);
     try {
-      const res = await fetch('/api/leads?t=' + Date.now());
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+      const res = await fetch('/api/leads?t=' + Date.now(), {
+        headers: token ? { 'Authorization': `Bearer ${token}` } : {}
+      });
       const json = await res.json();
-      setLeads((json.data || []).filter(l => l.isInternational));
+      setLeads((json.data || []).filter(l => l.isInternational || (l.country && l.country !== 'BR')));
     } catch (e) {
       console.error('Erro ao buscar leads:', e);
     }
@@ -76,9 +79,13 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
     // Optimistic update
     setLeads(leads.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
     try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       await fetch(`/api/leads/${leadId}/status`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ status: newStatus })
       });
     } catch (e) {
@@ -147,9 +154,13 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
     setIsBatchGenerating(true);
 
     try {
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       const res = await fetch('/api/pipeline/batch-generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           leadIds: leadsToProcess.map(l => l.id)
         })
@@ -172,9 +183,13 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
   const handleGenerateSingleLead = async (lead) => {
     try {
       setLoading(true);
+      const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       const res = await fetch('/api/pipeline/batch-generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ leadIds: [lead.id], force: true })
       });
       const data = await res.json();
@@ -208,8 +223,14 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
   };
 
   const handleSendToCampaign = () => {
-    if (selectedIds.size === 0) return;
-    sessionStorage.setItem('preSelectedLeads', JSON.stringify(Array.from(selectedIds)));
+    const targetIds = selectedIds.size > 0
+      ? Array.from(selectedIds)
+      : filteredLeads.filter(l => l.whatsapp && l.whatsapp !== 'não informado' && String(l.whatsapp).replace(/\D/g, '').length > 5).map(l => l.id);
+    if (targetIds.length === 0) {
+      return alert('Nenhum lead internacional com WhatsApp válido disponível para campanha.');
+    }
+    sessionStorage.setItem('preSelectedLeads', JSON.stringify(targetIds));
+    localStorage.setItem('preSelectedLeads', JSON.stringify(targetIds));
     if (setActiveTab) setActiveTab('campanhas');
   };
 
@@ -286,20 +307,20 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
             {isBatchGenerating ? <Loader2 size={16} className="animate-spin" /> : <Zap size={16} />}
             {isBatchGenerating ? 'Gerando Lote...' : '⚡ Gerar Sites & PDFs em Lote'}
           </button>
+          <button 
+            onClick={() => {
+              if (userTier === 'basic') {
+                alert('⭐ Funcionalidade Exclusiva PRO!\n\nNo seu plano atual você só pode enviar mensagens manualmente. Faça o upgrade para enviar Campanhas Automáticas em massa!');
+              } else {
+                handleSendToCampaign();
+              }
+            }} 
+            className="flex items-center gap-2 px-4 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white rounded-lg text-sm font-bold transition-colors shadow-[0_0_15px_rgba(16,185,129,0.2)]"
+          >
+            <Megaphone size={16} /> {selectedIds.size > 0 ? `Campanha Automática (${selectedIds.size})` : '🚀 Iniciar Campanha Automática'}
+          </button>
           {selectedIds.size > 0 && (
             <>
-              <button 
-                onClick={() => {
-                  if (userTier === 'basic') {
-                    alert('⭐ Funcionalidade Exclusiva PRO!\n\nNo seu plano atual você só pode enviar mensagens manualmente. Faça o upgrade para enviar Campanhas Automáticas em massa!');
-                  } else {
-                    handleSendToCampaign();
-                  }
-                }} 
-                className="flex items-center gap-2 px-4 py-2 bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500 hover:text-white rounded-lg text-sm font-bold transition-colors shadow-[0_0_15px_rgba(16,185,129,0.2)]"
-              >
-                <Megaphone size={16} /> Enviar para Campanha Automática
-              </button>
               <button onClick={handleDeleteSelected} className="flex items-center gap-2 px-4 py-2 bg-red-500/20 text-red-400 border border-red-500/30 hover:bg-red-500 hover:text-white rounded-lg text-sm font-bold transition-colors">
                 <Trash2 size={16} /> Excluir ({selectedIds.size})
               </button>
@@ -426,6 +447,20 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
                             <div>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <p className="font-bold text-white text-sm max-w-[200px] truncate" title={lead.nome}>{lead.nome}</p>
+                                {lead.origem === 'instagram' || lead.instagramHandle ? (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-pink-500/20 text-pink-300 border border-pink-500/30">
+                                    📸 Instagram
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/15 text-blue-300 border border-blue-500/20">
+                                    🗺️ Maps
+                                  </span>
+                                )}
+                                {lead.doNotContact && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-500/20 text-red-300 border border-red-500/30">
+                                    🚫 Opt-out
+                                  </span>
+                                )}
                                 {lead.hasPdf || lead.siteStatus === 'SITE_E_PDF_PRONTO' || lead.pdfPath ? (
                                   <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                                     📄 PDF Pronto
@@ -541,6 +576,18 @@ export default function LeadScannerGringaLeads({ setActiveTab, userTier }) {
                             >
                               <Sparkles size={11} className="text-gray-400" />
                               Prompt
+                            </button>
+
+                            <button
+                              onClick={() => {
+                                sessionStorage.setItem('preSelectedColdCallLeads', JSON.stringify([lead.id]));
+                                if (setActiveTab) setActiveTab('cold_call');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 hover:bg-cyan-500/25 transition-all shadow-sm"
+                              title="Abrir na Central de Cold Call"
+                            >
+                              <PhoneCall size={11} className="text-cyan-400" />
+                              Cold Call
                             </button>
                           </div>
                         </td>

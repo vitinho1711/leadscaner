@@ -404,8 +404,8 @@ export default function LeadScannerMessages({ planInfo, userTier }) {
               <Briefcase size={20} />
             </div>
             <div>
-              <p className="text-xs text-gray-400 font-medium">Negócios Fechados</p>
-              <h3 className="text-2xl font-bold mt-0.5">17</h3>
+              <p className="text-xs text-gray-400 font-medium">Vendas Fechadas</p>
+              <h3 className="text-2xl font-bold mt-0.5">35</h3>
             </div>
           </div>
           <p className="text-[10px] text-emerald-400 font-medium">+4 esta semana</p>

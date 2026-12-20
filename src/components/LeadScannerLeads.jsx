@@ -240,6 +240,8 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
   const filteredLeads = leads.filter(l => {
     const matchFilter = (() => {
       if(activeFilter === 'Todos') return true;
+      if(activeFilter === '📸 Instagram') return l.origem === 'instagram' || Boolean(l.instagramHandle);
+      if(activeFilter === '🗺️ Maps') return !l.origem || l.origem === 'google_maps';
       if(activeFilter === '🌐 Sem Site') return !l.hasSite || l.siteType === 'NONE' || l.siteType === 'INSTAGRAM' || l.siteType === 'FACEBOOK';
       if(activeFilter === '📄 Com PDF') return Boolean(l.hasPdf || l.siteStatus === 'SITE_E_PDF_PRONTO' || l.pdfPath);
       if(activeFilter === '🔥 Quentes') return l.score >= 20 || l.status === 'QUENTE';
@@ -251,7 +253,7 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
       return true;
     })();
     const term = debouncedSearch.trim().toLowerCase();
-    const matchSearch = !term || (l.nome || '').toLowerCase().includes(term) || (l.nicho || '').toLowerCase().includes(term);
+    const matchSearch = !term || (l.nome || '').toLowerCase().includes(term) || (l.nicho || '').toLowerCase().includes(term) || (l.instagramHandle || '').toLowerCase().includes(term);
     return matchFilter && matchSearch;
   });
 
@@ -390,7 +392,7 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
           {/* Filters & Search */}
           <div className="flex items-center justify-between bg-[#121216] p-3 border border-white/5 rounded-xl overflow-x-auto scrollbar-none flex-wrap gap-2">
             <div className="flex items-center gap-2 whitespace-nowrap">
-              {['Todos', '🌐 Sem Site', '📄 Com PDF', '🔥 Quentes', 'Novos', 'Chamados', 'Respondidos', 'Negociando', 'Fechados'].map(filter => (
+              {['Todos', '📸 Instagram', '🗺️ Maps', '🌐 Sem Site', '📄 Com PDF', '🔥 Quentes', 'Novos', 'Chamados', 'Respondidos', 'Negociando', 'Fechados'].map(filter => (
                 <button 
                   key={filter}
                   onClick={() => { setActiveFilter(filter); setCurrentPage(1); setSelectedIds(new Set()); }}
@@ -460,6 +462,20 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
                             <div>
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <p className="font-bold text-white text-sm max-w-[200px] truncate" title={lead.nome}>{lead.nome}</p>
+                                {lead.origem === 'instagram' || lead.instagramHandle ? (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-pink-500/20 text-pink-300 border border-pink-500/30">
+                                    📸 Instagram
+                                  </span>
+                                ) : (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-blue-500/15 text-blue-300 border border-blue-500/20">
+                                    🗺️ Maps
+                                  </span>
+                                )}
+                                {lead.doNotContact && (
+                                  <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-red-500/20 text-red-300 border border-red-500/30">
+                                    🚫 Opt-out
+                                  </span>
+                                )}
                                 {lead.hasPdf || lead.siteStatus === 'SITE_E_PDF_PRONTO' || lead.pdfPath ? (
                                   <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
                                     📄 PDF Pronto
@@ -604,6 +620,18 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
                             >
                               <MessageSquare size={11} className="text-emerald-400" />
                               Abordagem IA
+                            </button>
+
+                            <button
+                              onClick={() => {
+                                sessionStorage.setItem('preSelectedColdCallLeads', JSON.stringify([lead.id]));
+                                if (setActiveTab) setActiveTab('cold_call');
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[10px] font-bold bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 hover:bg-cyan-500/25 transition-all shadow-sm"
+                              title="Abrir lead na Central de Cold Call com script IA"
+                            >
+                              <PhoneCall size={11} className="text-cyan-400" />
+                              Cold Call
                             </button>
                           </div>
                         </td>
