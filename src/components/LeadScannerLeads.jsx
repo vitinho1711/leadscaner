@@ -3,6 +3,8 @@ import { Download, Copy, Zap, Search, Filter, PhoneCall, TrendingUp, CheckCircle
 import SiteBuilderModal from './SiteBuilder/SiteBuilderModal';
 import BusinessPromptModal from './SiteBuilder/BusinessPromptModal';
 import LeadOutreachModal from './LeadOutreachModal';
+import MobileLeadCards from './MobileLeadCards';
+import { saveLeadsCache, loadLeadsCache, enqueueOfflineAction, flushOfflineQueue } from '../utils/offlineStore';
 
 export default function LeadScannerLeads({ setActiveTab, userTier }) {
   const [activeFilter, setActiveFilter] = useState('Todos');
@@ -18,6 +20,8 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
   const [builderLead, setBuilderLead] = useState(null);
   const [promptLead, setPromptLead] = useState(null);
   const [outreachLead, setOutreachLead] = useState(null);
+  const [isCachedView, setIsCachedView] = useState(false);
+  const [cacheTimestamp, setCacheTimestamp] = useState(null);
 
   // Debounce search to keep UI responsive at 60fps
   useEffect(() => {
@@ -35,15 +39,36 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
       const res = await fetch('/api/leads?t=' + Date.now(), {
         headers: token ? { 'Authorization': `Bearer ${token}` } : {}
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
-      setLeads((json.data || []).filter(l => !l.isInternational));
+      const nationalLeads = (json.data || []).filter(l => !l.isInternational);
+      setLeads(nationalLeads);
+      setIsCachedView(false);
+      setCacheTimestamp(null);
+      saveLeadsCache(nationalLeads);
     } catch (e) {
-      console.error('Erro ao buscar leads:', e);
+      console.error('Erro ao buscar leads (usando cache offline seguro):', e);
+      const cached = loadLeadsCache();
+      if (cached.data.length > 0) {
+        setLeads(cached.data);
+        setIsCachedView(true);
+        setCacheTimestamp(cached.savedAt);
+      }
     }
     setLoading(false);
   };
 
-  useEffect(() => { fetchLeads(); }, []);
+  useEffect(() => {
+    fetchLeads();
+    const handleSyncQueue = async () => {
+      const result = await flushOfflineQueue();
+      if (result.synced > 0) {
+        fetchLeads();
+      }
+    };
+    window.addEventListener('leadscanner:sync-offline-queue', handleSyncQueue);
+    return () => window.removeEventListener('leadscanner:sync-offline-queue', handleSyncQueue);
+  }, []);
 
   const handleDelete = async (id) => {
     if(!window.confirm('Tem certeza que deseja excluir este lead?')) return;
@@ -78,17 +103,26 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
   };
 
   const handleStatusChange = async (leadId, newStatus) => {
-    // Optimistic update
-    setLeads(leads.map(l => l.id === leadId ? { ...l, status: newStatus } : l));
+    // Optimistic update + atualiza cache local seguro
+    const updatedLeads = leads.map(l => l.id === leadId ? { ...l, status: newStatus } : l);
+    setLeads(updatedLeads);
+    saveLeadsCache(updatedLeads);
+
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      enqueueOfflineAction({ type: 'status_update', leadId, status: newStatus });
+      return;
+    }
+
     try {
-      await fetch(`/api/leads/${leadId}/status`, {
+      const res = await fetch(`/api/leads/${leadId}/status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus })
       });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
     } catch (e) {
-      console.error(e);
-      alert('Erro de conexão ao atualizar status.');
+      console.warn('Sem conexão ao atualizar status — salvo na fila offline:', e);
+      enqueueOfflineAction({ type: 'status_update', leadId, status: newStatus });
     }
   };
 
@@ -411,14 +445,34 @@ export default function LeadScannerLeads({ setActiveTab, userTier }) {
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
                   placeholder="Buscar leads..." 
-                  className="pl-9 pr-4 py-1.5 bg-black/50 border border-white/5 rounded-lg text-xs focus:outline-none focus:border-purple-500/50 w-48 text-white"
+                  className="pl-9 pr-4 py-2 md:py-1.5 bg-black/50 border border-white/10 rounded-lg text-xs focus:outline-none focus:border-purple-500/50 w-full md:w-48 text-white"
                 />
               </div>
             </div>
           </div>
 
-          {/* Table */}
-          <div className="bg-[#121216] border border-white/5 rounded-2xl overflow-hidden">
+          {/* Aviso claro quando exibindo dados salvos em cache offline */}
+          {isCachedView && (
+            <div className="mb-3 px-3.5 py-2 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-200 text-xs flex items-center justify-between gap-2">
+              <span>
+                Exibindo leads salvos em cache offline
+                {cacheTimestamp ? ` (${new Date(cacheTimestamp).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })})` : ''}. Alterações de status serão sincronizadas ao reconectar.
+              </span>
+            </div>
+          )}
+
+          {/* Cards Mobile (Operação com 1 mão — oculto no desktop) */}
+          <MobileLeadCards
+            leads={paginatedLeads}
+            loading={loading}
+            onStatusChange={handleStatusChange}
+            onDelete={handleDelete}
+            onOpenOutreach={setOutreachLead}
+            onOpenBuilder={setBuilderLead}
+          />
+
+          {/* Table (Desktop preservado integralmente) */}
+          <div className="hidden md:block bg-[#121216] border border-white/5 rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs whitespace-nowrap">
                 <thead className="bg-black/30 border-b border-white/5">

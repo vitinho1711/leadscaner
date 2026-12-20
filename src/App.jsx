@@ -4,6 +4,7 @@ import Menu from './components/Menu';
 import LandingPage from './landing/LandingPage';
 import PromoVideoSimulation from './components/PromoVideoSimulation';
 import PublicPreview from './components/SiteBuilder/PublicPreview';
+import PwaManager from './components/PwaManager';
 import { Lock, ArrowRight, ShieldCheck, User, Clock, AlertCircle, Gift } from 'lucide-react';
 import './index.css';
 
@@ -44,6 +45,7 @@ function App() {
     localStorage.removeItem('sdr_jwt_token');
     localStorage.removeItem('token');
     localStorage.removeItem('sdr_user');
+    window.dispatchEvent(new CustomEvent('leadscanner:logout'));
     setIsAuthenticated(false);
     setUser(null);
     setPlanInfo(null);
@@ -352,7 +354,8 @@ function App() {
   }
 
   return (
-    <div className="flex flex-col h-screen overflow-hidden bg-[#0a0a0a]">
+    <div className="flex flex-col h-[100dvh] overflow-hidden bg-[#0a0a0a]">
+      <PwaManager />
       {/* Trial Expired Overlay */}
       {planInfo && planInfo.isExpired && (
         <div className="fixed inset-0 z-[9999] bg-black/90 flex items-center justify-center">
@@ -367,7 +370,10 @@ function App() {
         </div>
       )}
 
-      <header className="h-14 bg-black/80 border-b border-white/10 flex items-center justify-between px-6 z-50">
+      <header
+        className="min-h-14 bg-black/80 border-b border-white/10 flex items-center justify-between px-4 md:px-6 z-50 shrink-0"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
         <div className="flex items-center gap-2">
           <ShieldCheck size={18} className="text-green-400" />
           <span className="text-sm font-semibold text-green-400">

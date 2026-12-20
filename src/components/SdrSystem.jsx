@@ -18,6 +18,7 @@ import LeadScannerInstagram from './LeadScannerInstagram';
 import LeadScannerColdCall from './LeadScannerColdCall';
 import SdrScriptFunnelBuilder from './SdrScriptFunnelBuilder';
 import AlphaVortexControlPanel from './AlphaVortexControlPanel';
+import MobileBottomNav from './MobileBottomNav';
 import Instagram from './InstagramIcon';
 import { 
   Bot, MessageSquare, PieChart, Users, TrendingUp, Calendar, Clock, 
@@ -101,7 +102,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
   return (
     <div className="sdr-system flex h-full bg-[#0a0a0a] text-white overflow-hidden" style={{fontFamily: 'Inter, sans-serif'}}>
       {/* Sidebar LeadScanner AI */}
-      <div className="w-64 border-r border-white/5 bg-[#0f0f13] flex flex-col relative z-10">
+      <div className="hidden md:flex w-64 border-r border-white/5 bg-[#0f0f13] flex-col relative z-10 shrink-0">
         <div className="p-6">
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center shadow-[0_0_15px_rgba(124,58,237,0.3)]">
@@ -304,7 +305,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto bg-[#0a0a0f] p-8 relative">
+      <div className="flex-1 overflow-y-auto bg-[#0a0a0f] p-3.5 sm:p-5 md:p-8 pb-24 md:pb-8 relative min-w-0">
         {activeTab === 'dashboard' && <LeadScannerDashboard setActiveTab={setActiveTab} planInfo={planInfo} />}
         {activeTab === 'nova_analise' && <LeadScannerAnalysis setActiveTab={setActiveTab} />}
         {activeTab === 'instagram_scanner' && <LeadScannerInstagram setActiveTab={setActiveTab} />}
@@ -333,6 +334,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
         {activeTab === 'conta' && <LeadScannerAccount />}
       </div>
 
+      <MobileBottomNav activeTab={activeTab} setActiveTab={setActiveTab} userRole={userRole} handleLogout={handleLogout} />
       {/* GLOBAL WHATSAPP CONNECTION MODAL */}
       {!dismissWa && globalWaData.status !== 'CONNECTED' && (
         <div className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
