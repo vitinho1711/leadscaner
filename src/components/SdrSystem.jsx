@@ -19,6 +19,7 @@ import LeadScannerColdCall from './LeadScannerColdCall';
 import SdrScriptFunnelBuilder from './SdrScriptFunnelBuilder';
 import AlphaVortexControlPanel from './AlphaVortexControlPanel';
 import MobileBottomNav from './MobileBottomNav';
+import WhatsAppPhoneConnect from './WhatsAppPhoneConnect';
 import Instagram from './InstagramIcon';
 import { 
   Bot, MessageSquare, PieChart, Users, TrendingUp, Calendar, Clock, 
@@ -348,77 +349,24 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
             <h2 className="text-2xl font-bold text-white mb-2">Conecte o WhatsApp</h2>
             <p className="text-gray-400 mb-8 text-sm">O Agente SDR precisa estar conectado ao WhatsApp para enviar mensagens e operar campanhas automaticamente.</p>
             
-            {globalWaData.status === 'QR_READY' && globalWaData.qr ? (
-              <div className="space-y-4 mb-6">
-                <div className="bg-white p-4 rounded-xl shadow-xl shadow-white/5 border border-white/20">
-                  <img src={globalWaData.qr} alt="QR Code WhatsApp" className="w-64 h-64 object-contain mx-auto" />
-                </div>
-                <div className="w-full text-center p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-                  <p className="text-sm font-bold text-emerald-400 flex items-center justify-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-                    Aponte a câmera do WhatsApp para o código
-                  </p>
-                  <p className="text-xs text-gray-400 mt-1">Dispositivos conectados &gt; Conectar aparelho</p>
-                </div>
-                <button
-                  onClick={() => {
-                    setGlobalWaData({ status: 'STARTING', qr: null });
-                    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
-                    fetch('/api/whatsapp/reconnect', {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-                      },
-                      body: JSON.stringify({ resetSession: true })
-                    });
-                  }}
-                  className="text-xs text-gray-400 hover:text-white underline block mx-auto transition-colors"
-                >
-                  🔄 Gerar Novo QR Code
-                </button>
-              </div>
-            ) : (globalWaData.status === 'STARTING' || globalWaData.status === 'CONNECTING') ? (
-              <div className="flex flex-col items-center justify-center h-48 mb-6 bg-white/5 rounded-xl w-full border border-white/5 text-center p-4">
-                <RefreshCcw size={36} className="text-purple-400 animate-spin mb-3" />
-                <p className="text-white font-bold text-base">
-                  {globalWaData.status === 'CONNECTING' ? 'Celular conectado! Sincronizando...' : 'Iniciando WhatsApp...'}
-                </p>
-                <p className="text-purple-300/80 text-xs mt-1">
-                  {globalWaData.status === 'CONNECTING'
-                    ? 'Aguarde alguns segundos enquanto o sistema finaliza a conexão.'
-                    : 'Carregando o WhatsApp Web. O QR Code aparecerá em aproximadamente 10 a 20 segundos.'}
-                </p>
-                <div className="w-48 h-1 bg-white/10 rounded-full mx-auto mt-4 overflow-hidden">
-                  <div className="w-full h-full bg-gradient-to-r from-purple-500 to-emerald-400 animate-pulse"></div>
-                </div>
-              </div>
-            ) : globalWaData.status === 'DISCONNECTED' ? (
-              <div className="flex flex-col items-center justify-center h-48 mb-6 bg-white/5 rounded-xl w-full border border-white/5">
-                <button 
-                  onClick={() => {
-                    setGlobalWaData({ status: 'STARTING', qr: null });
-                    const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
-                    fetch('/api/whatsapp/reconnect', {
-                      method: 'POST',
-                      headers: {
-                        'Content-Type': 'application/json',
-                        ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-                      },
-                      body: JSON.stringify({ resetSession: false })
-                    });
-                  }}
-                  className="px-6 py-3 bg-purple-600 hover:bg-purple-500 rounded-xl text-white font-bold transition-colors shadow-[0_0_20px_rgba(168,85,247,0.3)]"
-                >
-                  Gerar QR Code
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col items-center justify-center h-48 mb-6 bg-white/5 rounded-xl w-full border border-white/5">
-                <RefreshCcw size={32} className="text-gray-500 animate-spin mb-4" />
-                <p className="text-gray-500 text-sm">Iniciando conexão...</p>
-              </div>
-            )}
+            <div className="w-full mb-4">
+              <WhatsAppPhoneConnect
+                compact
+                waData={globalWaData}
+                onReconnect={(resetSession) => {
+                  setGlobalWaData({ status: 'STARTING', qr: null });
+                  const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
+                  fetch('/api/whatsapp/reconnect', {
+                    method: 'POST',
+                    headers: {
+                      'Content-Type': 'application/json',
+                      ...(token ? { Authorization: `Bearer ${token}` } : {})
+                    },
+                    body: JSON.stringify({ resetSession: Boolean(resetSession) })
+                  });
+                }}
+              />
+            </div>
 
             <button 
               onClick={() => setDismissWa(true)}

@@ -3,6 +3,7 @@ import {
   Settings, Save, Server, Globe, Key, Shield, MessageSquare, 
   Bot, Database, RefreshCcw, LogOut, Eye, EyeOff, CheckCircle2, AlertCircle, Sparkles, ExternalLink, Zap 
 } from 'lucide-react';
+import WhatsAppPhoneConnect from './WhatsAppPhoneConnect';
 
 export default function LeadScannerSettings() {
   const [activeTab, setActiveTab] = useState('ia');
@@ -603,147 +604,13 @@ export default function LeadScannerSettings() {
                       {isReconnecting ? 'Desconectando...' : 'Desconectar WhatsApp'}
                     </button>
                   </div>
-                ) : waData.status === 'QR_READY' && waData.qr ? (
-                  <div className="text-center space-y-4">
-                    <div className="bg-white p-4 rounded-2xl inline-block shadow-2xl border border-white/20">
-                      <img src={waData.qr} alt="QR Code WhatsApp" className="w-64 h-64 mx-auto" />
-                    </div>
-                    <div>
-                      <p className="text-base font-bold text-white flex items-center justify-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
-                        Aponte a câmera do WhatsApp para o código
-                      </p>
-                      <p className="text-xs text-gray-400 mt-1">Abra o WhatsApp &gt; Dispositivos Conectados &gt; Conectar um aparelho.</p>
-                    </div>
-                    <div className="pt-2">
-                      <button
-                        onClick={() => { setPairingCode(''); handleReconnect(true); }}
-                        disabled={isReconnecting}
-                        className="px-4 py-2 text-xs font-bold text-gray-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all"
-                      >
-                        🔄 Limpar Sessão e Gerar Novo QR Code
-                      </button>
-                    </div>
-
-                    {/* Opção alternativa: Pareamento por Código de 8 Dígitos (caso o celular recuse o QR Code) */}
-                    <div className="mt-4 pt-4 border-t border-white/10 max-w-sm mx-auto space-y-2.5 text-left">
-                      <p className="text-xs font-bold text-emerald-300 text-center">
-                        📱 Deu erro no QR? Conecte pelo Código de 8 Dígitos:
-                      </p>
-                      <p className="text-[11px] text-gray-400 text-center">
-                        No celular: Dispositivos conectados &gt; Conectar aparelho &gt; <strong>Conectar com número de telefone</strong>
-                      </p>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="tel"
-                          value={pairingPhone}
-                          onChange={e => setPairingPhone(e.target.value)}
-                          placeholder="DDD + Número (ex: 31999998888)"
-                          className="flex-1 bg-black/60 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:border-emerald-500 focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          disabled={loadingPairingCode || !pairingPhone.trim()}
-                          onClick={async () => {
-                            setLoadingPairingCode(true);
-                            setPairingCode('');
-                            try {
-                              const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
-                              const res = await fetch('/api/whatsapp/pairing-code', {
-                                method: 'POST',
-                                headers: {
-                                  'Content-Type': 'application/json',
-                                  ...(token ? { Authorization: `Bearer ${token}` } : {})
-                                },
-                                body: JSON.stringify({ phone: pairingPhone })
-                              });
-                              const j = await res.json();
-                              if (!res.ok || j.error) {
-                                alert(j.error || 'Erro ao gerar código.');
-                              } else {
-                                setPairingCode(j.code);
-                              }
-                            } catch {
-                              alert('Erro de conexão ao solicitar código.');
-                            } finally {
-                              setLoadingPairingCode(false);
-                            }
-                          }}
-                          className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold whitespace-nowrap disabled:opacity-40"
-                        >
-                          {loadingPairingCode ? 'Gerando...' : 'Gerar Código'}
-                        </button>
-                      </div>
-
-                      {pairingCode && (
-                        <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-center">
-                          <p className="text-[10px] uppercase font-bold text-emerald-300 mb-1">Digite este código no seu WhatsApp:</p>
-                          <p className="text-2xl font-mono font-extrabold tracking-widest text-white">{pairingCode}</p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ) : (waData.status === 'STARTING' || waData.status === 'CONNECTING' || isReconnecting) ? (
-                  <div className="text-center space-y-4 py-6">
-                    <div className="w-16 h-16 bg-purple-500/10 rounded-full flex items-center justify-center mx-auto border border-purple-500/20 text-purple-400">
-                      <RefreshCcw size={28} className="animate-spin text-purple-400" />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-lg text-white">
-                        {waData.status === 'CONNECTING' ? 'Celular conectado! Sincronizando...' : 'Iniciando WhatsApp...'}
-                      </h4>
-                      <p className="text-xs text-purple-300/80 mt-1 max-w-sm mx-auto">
-                        {waData.status === 'CONNECTING'
-                          ? 'Aguarde alguns segundos enquanto o sistema finaliza a sincronização das conversas. Não clique em cancelar agora.'
-                          : 'Carregando o WhatsApp Web e gerando a sessão segura. O QR Code aparecerá em aproximadamente 10 a 20 segundos...'}
-                      </p>
-                    </div>
-                    <div className="w-48 h-1.5 bg-white/10 rounded-full mx-auto overflow-hidden">
-                      <div className="w-full h-full bg-gradient-to-r from-purple-500 via-indigo-400 to-emerald-400 animate-pulse"></div>
-                    </div>
-                    <div className="pt-2">
-                      <button
-                        onClick={handleDisconnect}
-                        className="px-4 py-1.5 text-xs font-semibold text-gray-400 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl transition-all"
-                      >
-                        Cancelar / Reiniciar Sessão
-                      </button>
-                    </div>
-                  </div>
                 ) : (
-                  <div className="text-center space-y-4">
-                    <div className="w-16 h-16 bg-amber-500/10 rounded-full flex items-center justify-center mx-auto border border-amber-500/20 text-amber-400">
-                      <RefreshCcw size={28} />
-                    </div>
-                    <div>
-                      <h4 className="font-bold text-lg text-white">WhatsApp Desconectado</h4>
-                      <p className="text-xs text-gray-400 mt-1">Inicie uma nova sessão para conectar seu número de WhatsApp.</p>
-                      <p className="text-[11px] text-amber-300/80 mt-2 max-w-md mx-auto">
-                        Se no seu celular o aparelho ainda aparecer como conectado em <strong>Aparelhos Conectados</strong>, desconecte-o no celular e clique em <strong>Limpar Sessão e Novo QR</strong>.
-                      </p>
-                      {waData.error && (
-                        <p className="text-xs text-red-400 mt-2 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-1.5 max-w-md mx-auto">
-                          {waData.error}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap items-center justify-center gap-3">
-                      <button 
-                        onClick={() => handleReconnect(false)} 
-                        disabled={isReconnecting}
-                        className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition-all shadow-[0_0_15px_rgba(16,185,129,0.3)]"
-                      >
-                        Conectar WhatsApp
-                      </button>
-                      <button 
-                        onClick={() => handleReconnect(true)} 
-                        disabled={isReconnecting}
-                        className="px-4 py-2.5 bg-white/5 hover:bg-white/10 text-gray-200 border border-white/10 rounded-xl text-xs font-bold transition-all"
-                      >
-                        🔄 Limpar Sessão e Novo QR
-                      </button>
-                    </div>
-                  </div>
+                  <WhatsAppPhoneConnect
+                    waData={waData}
+                    isReconnecting={isReconnecting}
+                    onReconnect={handleReconnect}
+                    onDisconnect={handleDisconnect}
+                  />
                 )}
               </div>
             </div>

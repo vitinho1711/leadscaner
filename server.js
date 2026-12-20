@@ -3292,6 +3292,14 @@ app.post('/api/whatsapp/pairing-code', checkTrialActive, async (req, res) => {
   if (!cleanPhone.startsWith('55') && (cleanPhone.length === 10 || cleanPhone.length === 11)) {
     cleanPhone = '55' + cleanPhone;
   }
+  if (cleanPhone.length < 10) {
+    return res.status(400).json({ error: 'Número inválido. Informe DDD + número (ex: 31999998888).' });
+  }
+
+  if (userWhatsappStatus[userId] === 'CONNECTED' && whatsappClients[userId]) {
+    return res.json({ success: true, alreadyConnected: true, message: 'WhatsApp já está conectado!' });
+  }
+
   try {
     // 1. Tenta via OpenWA se disponível
     const sess = await getOpenWASession(userId).catch(() => null);
@@ -3306,17 +3314,54 @@ app.post('/api/whatsapp/pairing-code', checkTrialActive, async (req, res) => {
       });
       const data = await response.json();
       if (response.ok && (data.code || data.pairingCode)) {
-        return res.json({ success: true, code: data.code || data.pairingCode });
+        return res.json({ success: true, code: data.code || data.pairingCode, phone: cleanPhone });
       }
     }
 
-    // 2. Motor local whatsapp-web.js (requestPairingCode oficial de 8 dígitos)
-    const cl = whatsappClients[userId];
-    if (!cl || !cl.pupPage || cl.pupPage.isClosed()) {
-      return res.status(400).json({ error: 'Aguarde o QR Code aparecer na tela primeiro e então clique em Gerar Código.' });
+    // 2. Motor local whatsapp-web.js: inicia automaticamente a sessão se estiver desconectada
+    let cl = whatsappClients[userId];
+    const needsBoot = !cl || !cl.pupPage || cl.pupPage.isClosed() || userWhatsappStatus[userId] === 'DISCONNECTED';
+
+    if (needsBoot && !userWhatsappInitLock[userId]) {
+      userWhatsappInitLock[userId] = true;
+      userManuallyDisconnected[userId] = false;
+      userWhatsappStartTime[userId] = Date.now();
+      userWhatsappAuthTime[userId] = null;
+      userWhatsappStatus[userId] = 'STARTING';
+      userQrCodes[userId] = null;
+      userWhatsappError[userId] = null;
+      try {
+        if (whatsappClients[userId]) {
+          try { await whatsappClients[userId].destroy(); } catch (e) {}
+          delete whatsappClients[userId];
+        }
+        await cleanSessionSafely(userId);
+        await new Promise(r => setTimeout(r, 500));
+        initUserWhatsApp(userId, true);
+      } finally {
+        userWhatsappInitLock[userId] = false;
+      }
     }
 
-    // Tenta com o número informado; se for celular BR com 9 dígitos e falhar, tenta também sem o 9º dígito
+    // Aguarda a página do WhatsApp Web ficar pronta para pareamento (até 45s)
+    const waitStart = Date.now();
+    while (Date.now() - waitStart < 45000) {
+      if (userWhatsappStatus[userId] === 'CONNECTED') {
+        return res.json({ success: true, alreadyConnected: true, message: 'WhatsApp conectado com sucesso!' });
+      }
+      cl = whatsappClients[userId];
+      if (cl && cl.pupPage && !cl.pupPage.isClosed() && userWhatsappStatus[userId] === 'QR_READY') {
+        break;
+      }
+      await new Promise(r => setTimeout(r, 600));
+    }
+
+    cl = whatsappClients[userId];
+    if (!cl || !cl.pupPage || cl.pupPage.isClosed()) {
+      return res.status(400).json({ error: 'O WhatsApp ainda está inicializando. Aguarde 5 segundos e toque em Enviar Código novamente.' });
+    }
+
+    // Solicita o código oficial de 8 caracteres com showNotification=true (envia notificação direto para o WhatsApp do número informado)
     let rawCode = null;
     try {
       rawCode = await cl.requestPairingCode(cleanPhone, true);
@@ -3330,11 +3375,11 @@ app.post('/api/whatsapp/pairing-code', checkTrialActive, async (req, res) => {
     }
 
     if (!rawCode) {
-      throw new Error('Não foi possível gerar o código agora. Clique em Gerar Novo QR Code e tente novamente.');
+      throw new Error('Não foi possível gerar o código agora. Tente novamente em alguns segundos.');
     }
     const formatted = rawCode.length === 8 ? `${rawCode.slice(0, 4)}-${rawCode.slice(4)}` : rawCode;
     console.log(`[WhatsApp ${userId}] 🔑 Código de pareamento gerado para ${cleanPhone}: ${formatted}`);
-    res.json({ success: true, code: formatted });
+    res.json({ success: true, code: formatted, phone: cleanPhone });
   } catch (err) {
     console.error(`[WhatsApp ${userId}] Erro em pairing-code:`, err.message);
     res.status(500).json({ error: 'Erro ao gerar código de pareamento: ' + err.message });
