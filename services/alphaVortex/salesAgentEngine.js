@@ -269,7 +269,8 @@ export function detectLastAgentQuestionType(lastAssistantMsg = '') {
   if (a.includes('15 a 20 minutos') || a.includes('10 a 15 minutos') || a.includes('disponibilidade em algum momento desta semana') || a.includes('qual horário seria melhor')) return 'offered_meeting';
   if (a.includes('cardápio já pronto como exemplo') || a.includes('cardapio ja pronto como exemplo') || a.includes('modelo já pronto') || a.includes('modelo ja pronto') || a.includes('mostrar um cardápio') || a.includes('mostrar um modelo') || a.includes('mandar um cardápio') || a.includes('mandar um modelo')) return 'asked_to_show_demo';
   if (a.includes('prévia visual') || a.includes('previa visual') || a.includes('prévia gratuita') || a.includes('previa gratuita') || a.includes('prévia personalizada') || a.includes('gostaria de ver') || a.includes('posso montar?') || a.includes('posso preparar para você ver')) return 'offered_free_preview';
-  if (a.includes('quem cuida dessa parte') || a.includes('administração da') || a.includes('pessoa responsável por avaliar') || a.includes('alguém adequado para conversar')) return 'asked_if_responsible';
+  if (a.includes('existe alguém responsável') || a.includes('existe alguem responsavel') || a.includes('alguém adequado para conversar') || a.includes('alguem adequado para conversar')) return 'asked_for_another_responsible';
+  if (a.includes('quem cuida dessa parte') || a.includes('administração da') || a.includes('pessoa responsável por avaliar')) return 'asked_if_responsible';
   if (a.includes('catálogo digital') || a.includes('catalogo digital') || a.includes('possuem algum site') || a.includes('possuem alguma página') || a.includes('contam com uma página') || a.includes('página própria') || a.includes('pagina propria') || a.includes('concentram tudo') || a.includes('cardápio digital próprio') || a.includes('cardápio próprio') || a.includes('cardapio proprio') || a.includes('link próprio') || a.includes('possuem algo parecido')) return 'asked_catalog_or_site';
   if (a.includes('utilizam algum sistema') || a.includes('utilizam algum crm') || a.includes('organizam os pedidos') || a.includes('organizar e acompanhar') || a.includes('fazem tudo por aqui mesmo') || a.includes('explicar tudo manualmente')) return 'asked_process_or_crm';
   if (a.includes('instagram, google ou indicação') || a.includes('como os clientes encontram') || a.includes('como os clientes costumam chegar') || a.includes('chega pelo instagram')) return 'asked_acquisition_channel';
@@ -361,6 +362,7 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
 
   // 5. Responsável ausente / recado anotado pela recepção -> silêncio total!
   const isResponsibleAbsent = (
+    (lastQuestionType === 'asked_for_another_responsible' && /\b(n[aã]o|nao|nesse\s+momento\s+n[aã]o|no\s+momento\s+n[aã]o|agora\s+n[aã]o|n[aã]o\s+(?:est[aá]|t[aá]|tem|h[aá])|ningu[eé]m)\b/i.test(t)) ||
     /\b(respons[aá]vel|don[oa]|propriet[aá]ri[oa]|gerente|s[oó]ci[oa]|gestor(?:a)?|diretor(?:a)?|chefe|patr[aã]o|patroa)\b.{0,45}\b(n[aã]o\s+se\s+encontra|n[aã]o\s+(?:est[aá]|t[aá])|saiu|viajou|viajando|f[eé]rias|em\s+reuni[aã]o|em\s+atendimento|atendendo|ocupad[oa]|indispon[ií]vel|ausente|n[aã]o\s+veio|chega\s+mais\s+tarde|s[oó]\s+amanh[aã])/i.test(t) ||
     /\b(n[aã]o\s+se\s+encontra|n[aã]o\s+(?:est[aá]|t[aá])\s+(?:no\s+momento|aqui|presente|na\s+loja|na\s+empresa))/i.test(t) ||
     (/\b(?:passando|passar|repassando|repassar|encaminhando|mostrar|falar\s+com)\s+(?:pro|para\s+o|pra|para\s+a)?\s*(?:meu\s+|minha\s+)?(?:chefe|dono|dona|gerente|respons[aá]vel|s[oó]ci[oa])/i.test(t) && !t.includes('número') && !t.includes('numero') && !t.includes('contato')) ||
@@ -410,11 +412,23 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
     return { intent: 'objection_send_presentation', lastQuestionType, leadIntel, stateFlags, rawText, t };
   }
 
-  // 10. Recusa clara ("Não tenho interesse", "Sem interesse", "Não quero") — Seção 11
+  // 10. Recusa clara ou recusa educada ("Não tenho interesse", "Não consigo falar sobre esse assunto", "Nesse momento não", "Não quero") — NUNCA insistir!
   const isClearRefusal = (
-    /\b(n[aã]o|nap|nao|n|nn|num)\s+(?:tenho\s+interesse|quero|preciso|temos\s+interesse)\b/i.test(t) ||
-    t.includes('sem interesse') || t === 'não obrigado' || t === 'nao obrigado' ||
-    ((t === 'não' || t === 'nao') && (lastQuestionType === 'asked_permission_to_explain' || lastQuestionType === 'offered_free_preview' || lastQuestionType === 'offered_meeting' || lastQuestionType === 'asked_if_opportunity_makes_sense'))
+    /\b(n[aã]o|nap|nao|n|nn|num)\s+(?:tenho\s+interesse|temos\s+interesse|quero|queremos|preciso|precisamos|estou\s+interessad|estamos\s+interessad|consigo\s+falar|posso\s+falar|d[aá]\s+pra\s+falar|da\s+pra\s+falar|tenho\s+como|vou\s+querer|vamos\s+querer|me\s+interessa|nos\s+interessa)\b/i.test(t) ||
+    t.includes('sem interesse') || t.includes('dispenso') ||
+    t.includes('não consigo falar') || t.includes('nao consigo falar') ||
+    t.includes('não posso falar') || t.includes('nao posso falar') ||
+    t.includes('falar sobre esse assunto') && /\b(n[aã]o|nao)\b/.test(t) ||
+    t.includes('no momento não') || t.includes('no momento nao') ||
+    t.includes('nesse momento não') || t.includes('nesse momento nao') ||
+    t.includes('por enquanto não') || t.includes('por enquanto nao') ||
+    t.includes('agora não') || t.includes('agora nao') ||
+    t.includes('desculpe, não') || t.includes('desculpa, não') ||
+    t.includes('desculpe, nao') || t.includes('desculpa, nao') ||
+    t.includes('obrigado, não') || t.includes('obrigada, não') ||
+    t.includes('obrigado mas não') || t.includes('obrigada mas não') ||
+    t === 'não obrigado' || t === 'nao obrigado' || t === 'não, obrigado' || t === 'nao, obrigado' ||
+    ((t === 'não' || t === 'nao') && (lastQuestionType === 'asked_permission_to_explain' || lastQuestionType === 'offered_free_preview' || lastQuestionType === 'offered_meeting' || lastQuestionType === 'asked_if_opportunity_makes_sense' || lastQuestionType === 'asked_to_show_demo'))
   );
   if (isClearRefusal) {
     return { intent: 'clear_refusal', lastQuestionType, leadIntel, stateFlags, rawText, t };
