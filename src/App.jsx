@@ -374,12 +374,13 @@ function App() {
         className="min-h-14 bg-black/80 border-b border-white/10 flex items-center justify-between px-4 md:px-6 z-50 shrink-0"
         style={{ paddingTop: 'env(safe-area-inset-top)' }}
       >
-        <div className="flex items-center gap-2">
+        <div className="hidden md:flex items-center gap-2">
           <ShieldCheck size={18} className="text-green-400" />
           <span className="text-sm font-semibold text-green-400">
             Acesso Seguro
           </span>
         </div>
+        <div className="md:hidden w-36" />
         <div className="flex items-center gap-3">
           {planInfo && !planInfo.isAdmin && (
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/10 border border-amber-500/20">

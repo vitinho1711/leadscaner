@@ -306,7 +306,7 @@ export default function SdrSystem({ userRole, userTier, planInfo, handleLogout }
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto bg-[#0a0a0f] p-3.5 sm:p-5 md:p-8 pb-24 md:pb-8 relative min-w-0">
+      <div className="flex-1 overflow-y-auto bg-[#0a0a0f] p-3.5 sm:p-5 md:p-8 pb-8 relative min-w-0">
         {activeTab === 'dashboard' && <LeadScannerDashboard setActiveTab={setActiveTab} planInfo={planInfo} />}
         {activeTab === 'nova_analise' && <LeadScannerAnalysis setActiveTab={setActiveTab} />}
         {activeTab === 'instagram_scanner' && <LeadScannerInstagram setActiveTab={setActiveTab} />}

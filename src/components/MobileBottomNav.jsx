@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import Instagram from './InstagramIcon';
 import {
   LayoutDashboard,
-  Search,
+  PlusCircle,
   Activity,
   Bot,
   Menu,
@@ -25,133 +25,144 @@ import {
 } from 'lucide-react';
 
 export default function MobileBottomNav({ activeTab, setActiveTab, userRole, handleLogout }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const primaryTabs = [
-    { id: 'dashboard', label: 'Início', icon: LayoutDashboard },
-    { id: 'nova_analise', label: 'Buscar', icon: Search },
-    { id: 'leads_qualificados', label: 'Leads', icon: Activity },
-    { id: 'sales_ai_panel', label: 'Sales AI', icon: Bot },
+  const tabSections = [
+    {
+      title: 'Principal',
+      items: [
+        { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, accent: 'text-purple-400' },
+        { id: 'nova_analise', label: 'Nova Análise', icon: PlusCircle, accent: 'text-purple-400' },
+        { id: 'instagram_scanner', label: 'Instagram Scanner', icon: Instagram, accent: 'text-pink-400' },
+        { id: 'cold_call', label: 'Central de Cold Call', icon: PhoneCall, accent: 'text-cyan-400' },
+        { id: 'leads_qualificados', label: 'Leads Qualificados', icon: Activity, accent: 'text-purple-400' },
+        { id: 'crm_rapido', label: 'CRM Disparo Rápido', icon: Send, accent: 'text-emerald-400' },
+        { id: 'prospeccao_internacional', label: 'Leads da Gringa', icon: Globe, accent: 'text-blue-400' },
+        { id: 'gringa_crm', label: 'CRM Gringa', icon: Activity, accent: 'text-emerald-400' },
+        { id: 'historico', label: 'Histórico', icon: History, accent: 'text-purple-400' },
+        { id: 'mensagens', label: 'Mensagens', icon: Mail, accent: 'text-purple-400' },
+      ]
+    },
+    {
+      title: 'Ferramentas SDR',
+      items: [
+        { id: 'chat', label: 'Conversa IA', icon: MessageSquare, accent: 'text-blue-400' },
+        { id: 'sales_ai_panel', label: 'Painel Sales AI', icon: Bot, accent: 'text-purple-300' },
+        { id: 'funil_scripts', label: 'Funil de Scripts', icon: Target, accent: 'text-emerald-400' },
+        { id: 'campanhas', label: 'Campanhas Automáticas', icon: Megaphone, accent: 'text-emerald-400' },
+        { id: 'prompts_site', label: 'Treinamento IA', icon: Monitor, accent: 'text-purple-400' },
+        { id: 'playbook_sdr', label: 'Playbook SDR 2026', icon: BookOpen, accent: 'text-amber-400' },
+        { id: 'captura', label: 'Captura Inteligente', icon: Zap, accent: 'text-blue-400' },
+        ...(userRole === 'admin' ? [{ id: 'convites', label: 'Convites', icon: Gift, accent: 'text-amber-400' }] : []),
+      ]
+    },
+    {
+      title: 'Sistema',
+      items: [
+        { id: 'configuracoes', label: 'Configurações', icon: Settings, accent: 'text-gray-300' },
+        { id: 'conta', label: 'Minha Conta', icon: User, accent: 'text-gray-300' },
+      ]
+    }
   ];
 
-  const drawerTabs = [
-    { id: 'crm_rapido', label: 'CRM 1-Clique', icon: Send, accent: 'text-emerald-400' },
-    { id: 'campanhas', label: 'Campanhas', icon: Megaphone, accent: 'text-emerald-400' },
-    { id: 'instagram_scanner', label: 'Instagram', icon: Instagram, accent: 'text-pink-400' },
-    { id: 'cold_call', label: 'Cold Call', icon: PhoneCall, accent: 'text-cyan-400' },
-    { id: 'funil_scripts', label: 'Funil Scripts', icon: Target, accent: 'text-emerald-400' },
-    { id: 'chat', label: 'Conversa IA', icon: MessageSquare, accent: 'text-blue-400' },
-    { id: 'historico', label: 'Histórico', icon: History, accent: 'text-purple-400' },
-    { id: 'mensagens', label: 'Mensagens', icon: Mail, accent: 'text-purple-400' },
-    { id: 'prospeccao_internacional', label: 'Leads Gringa', icon: Globe, accent: 'text-blue-400' },
-    { id: 'gringa_crm', label: 'CRM Gringa', icon: Activity, accent: 'text-emerald-400' },
-    { id: 'prompts_site', label: 'Treinamento IA', icon: Monitor, accent: 'text-purple-400' },
-    { id: 'playbook_sdr', label: 'Playbook SDR', icon: BookOpen, accent: 'text-amber-400' },
-    { id: 'captura', label: 'Captura IA', icon: Zap, accent: 'text-blue-400' },
-    ...(userRole === 'admin' ? [{ id: 'convites', label: 'Convites', icon: Gift, accent: 'text-amber-400' }] : []),
-    { id: 'configuracoes', label: 'Configurações', icon: Settings, accent: 'text-gray-300' },
-    { id: 'conta', label: 'Minha Conta', icon: User, accent: 'text-gray-300' },
-  ];
+  const allItems = tabSections.flatMap((s) => s.items);
+  const currentTabLabel = allItems.find((i) => i.id === activeTab)?.label || 'Lead Scanner';
 
   return (
     <>
-      <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-[#0f111a]/95 backdrop-blur-xl border-t border-white/10 px-2 pt-1.5"
-        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
-        aria-label="Navegação Principal Mobile"
-      >
-        <div className="grid grid-cols-5 gap-1 max-w-lg mx-auto">
-          {primaryTabs.map(({ id, label, icon: Icon }) => {
-            const isActive = activeTab === id;
-            return (
-              <button
-                key={id}
-                onClick={() => {
-                  setActiveTab(id);
-                  setMenuOpen(false);
-                }}
-                className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-all active:scale-95 ${
-                  isActive
-                    ? 'text-purple-300 bg-purple-600/20 border border-purple-500/30 font-bold'
-                    : 'text-gray-400 hover:text-white border border-transparent'
-                }`}
-              >
-                <Icon size={20} />
-                <span className="text-[10px] mt-0.5 leading-none">{label}</span>
-              </button>
-            );
-          })}
-          <button
-            onClick={() => setMenuOpen((prev) => !prev)}
-            className={`flex flex-col items-center justify-center min-h-[48px] rounded-xl transition-all active:scale-95 ${
-              menuOpen
-                ? 'text-white bg-white/15 border border-white/25 font-bold'
-                : 'text-gray-400 hover:text-white border border-transparent'
-            }`}
-          >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-            <span className="text-[10px] mt-0.5 leading-none">Mais</span>
-          </button>
-        </div>
-      </nav>
-
-      {menuOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end"
-          onClick={() => setMenuOpen(false)}
+      {/* Botão flutuante/barra lateral compacta no topo esquerdo (somente Mobile) */}
+      <div className="md:hidden fixed top-0 left-0 right-0 z-[55] pointer-events-none flex items-center px-3 h-14">
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          aria-label="Abrir menu de abas"
+          className="pointer-events-auto flex items-center gap-2 px-3 py-2 rounded-xl bg-[#161826]/95 border border-white/15 text-white shadow-lg active:scale-95 transition-transform"
         >
-          <div
-            className="w-full max-h-[82dvh] bg-[#111320] border-t border-white/15 rounded-t-3xl p-4 overflow-y-auto"
-            style={{ paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+          <Menu size={20} className="text-purple-300" />
+          <span className="text-xs font-bold max-w-[140px] truncate">{currentTabLabel}</span>
+        </button>
+      </div>
+
+      {/* Gaveta Lateral Esquerda (Side Drawer Mobile) */}
+      {drawerOpen && (
+        <div
+          className="md:hidden fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex"
+          onClick={() => setDrawerOpen(false)}
+        >
+          <aside
+            className="w-72 max-w-[82vw] h-full bg-[#0f111a] border-r border-white/10 shadow-2xl flex flex-col"
+            style={{
+              paddingTop: 'env(safe-area-inset-top)',
+              paddingBottom: 'max(1rem, env(safe-area-inset-bottom))'
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-3" />
-            <div className="flex items-center justify-between mb-3 px-1">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center">
-                  <Bot size={16} className="text-white" />
+            {/* Topo do Drawer */}
+            <div className="flex items-center justify-between px-4 py-4 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-purple-600 flex items-center justify-center shadow-lg">
+                  <Bot size={18} className="text-white" />
                 </div>
-                <span className="font-bold text-white text-sm">Menu Lead Scanner</span>
+                <span className="font-bold text-white text-base">Lead Scanner</span>
               </div>
               <button
-                onClick={() => setMenuOpen(false)}
-                className="p-2 rounded-xl bg-white/5 text-gray-300"
+                type="button"
+                onClick={() => setDrawerOpen(false)}
                 aria-label="Fechar menu"
+                className="p-2 rounded-xl bg-white/5 text-gray-300 hover:text-white"
               >
                 <X size={18} />
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              {drawerTabs.map(({ id, label, icon: Icon, accent }) => (
-                <button
-                  key={id}
-                  onClick={() => {
-                    setActiveTab(id);
-                    setMenuOpen(false);
-                  }}
-                  className={`flex items-center gap-2.5 p-3 rounded-xl text-left text-xs font-semibold min-h-[48px] border transition-all active:scale-[0.98] ${
-                    activeTab === id
-                      ? 'bg-purple-600/25 border-purple-500/40 text-white'
-                      : 'bg-white/[0.04] border-white/10 text-gray-200'
-                  }`}
-                >
-                  <Icon size={17} className={`${accent} shrink-0`} />
-                  <span className="truncate">{label}</span>
-                </button>
+            {/* Lista de Abas */}
+            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+              {tabSections.map((section) => (
+                <div key={section.title}>
+                  <p className="px-3 mb-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+                    {section.title}
+                  </p>
+                  <div className="space-y-1">
+                    {section.items.map(({ id, label, icon: Icon, accent }) => {
+                      const isActive = activeTab === id;
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => {
+                            setActiveTab(id);
+                            setDrawerOpen(false);
+                          }}
+                          className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all active:scale-[0.98] ${
+                            isActive
+                              ? 'bg-gradient-to-r from-purple-600/25 to-blue-600/25 text-white border border-purple-500/35 font-bold'
+                              : 'text-gray-300 hover:bg-white/5 border border-transparent'
+                          }`}
+                        >
+                          <Icon size={18} className={`${accent} shrink-0`} />
+                          <span className="truncate">{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               ))}
             </div>
 
-            <button
-              onClick={() => {
-                setMenuOpen(false);
-                handleLogout();
-              }}
-              className="mt-4 w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs font-bold min-h-[44px]"
-            >
-              <LogOut size={15} /> Sair da Conta
-            </button>
-          </div>
+            {/* Rodapé Sair */}
+            <div className="px-3 pt-3 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerOpen(false);
+                  handleLogout();
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-red-500/10 border border-red-500/25 text-red-300 text-xs font-bold"
+              >
+                <LogOut size={15} /> Sair da Conta
+              </button>
+            </div>
+          </aside>
         </div>
       )}
     </>
