@@ -284,7 +284,7 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
   const t = normalizeText(rawText);
   const leadIntel = analyzeLeadIntelligence(lead);
 
-  const assistantMsgs = (history || []).filter(m => m.role === 'assistant').map(m => String(m.content || ''));
+  const assistantMsgs = (history || []).filter(m => m.role === 'assistant').map(m => String(m.content || m.text || ''));
   const lastAssistantMsg = assistantMsgs.length > 0 ? assistantMsgs[assistantMsgs.length - 1] : '';
   const allAssistantText = normalizeText(assistantMsgs.join(' \n '));
   const lastQuestionType = detectLastAgentQuestionType(lastAssistantMsg);
@@ -292,7 +292,7 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
   const stateFlags = {
     hasRequestedAttendant: Boolean(lead.pediuAtendente) || allAssistantText.includes('falar com um atendente') || allAssistantText.includes('falar com atendente'),
     hasConfirmedResponsible: Boolean(lead.responsavelIdentificado),
-    hasAskedResponsible: allAssistantText.includes('quem cuida dessa parte') || allAssistantText.includes('responsável por avaliar'),
+    hasAskedResponsible: Boolean(lead.perguntouResponsavel) || allAssistantText.includes('quem cuida dessa parte') || allAssistantText.includes('responsável por avaliar') || allAssistantText.includes('existe alguém responsável'),
     hasAskedChannel: allAssistantText.includes('instagram, google ou indicação') || allAssistantText.includes('como os clientes encontram') || allAssistantText.includes('chega pelo instagram'),
     hasAskedCatalogOrProcess: allAssistantText.includes('catálogo') || allAssistantText.includes('cardápio') || allAssistantText.includes('página própria') || allAssistantText.includes('pagina propria') || allAssistantText.includes('concentram tudo') || allAssistantText.includes('utilizam algum') || allAssistantText.includes('organizam os'),
     hasPresentedOpportunity: Boolean(lead.oportunidadeApresentada) || allAssistantText.includes('uma oportunidade interessante seria') || allAssistantText.includes('uma oportunidade seria') || allAssistantText.includes('imagine seu cliente'),
@@ -339,22 +339,31 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
     return { intent: 'wrong_number_disqualified', lastQuestionType, leadIntel, stateFlags, rawText, t };
   }
 
-  // 4. Saudação automática / URA / menu do WhatsApp Business do cliente
+  // 4. Saudação automática / URA / menu do WhatsApp Business / cardápio automático do cliente
   const hasEmojiMenu = /[1-9]\uFE0F?\u20E3/.test(rawText);
   const hasNumberedList = (rawText.match(/(?:^|\n)\s*(?:[*_~]*[1-9](?:\uFE0F?\u20E3|\s*[-.)\]])|op[çc][ãa]o\s*[1-9])/gim) || []).length >= 2;
+  const hasExternalMenuLink = /(?:instadelivery\.com|menudino\.com|anota\.ai|goomer\.app|ola\.click|cardapioweb|pedir\.site|linktr\.ee|ifood\.com\.br)/i.test(t);
   const isAutoWelcomeOrBot = (
-    hasEmojiMenu || hasNumberedList ||
+    hasEmojiMenu || hasNumberedList || hasExternalMenuLink ||
     /\bbem[-\s]?vind[oa]/i.test(t) ||
     /obrigad[oa]\s+pelo?\s+(?:seu\s+)?contato/i.test(t) ||
     /obrigad[oa]\s+por\s+entrar\s+em\s+contato/i.test(t) ||
     t.includes('agradece seu contato') || t.includes('agradece o seu contato') || t.includes('agradecemos sua mensagem') ||
-    t.includes('assistente virtual') || t.includes('atendente virtual') || t.includes('atendimento automático') ||
+    t.includes('agradecemos seu contato') || t.includes('que bom receber sua mensagem') ||
+    t.includes('assistente virtual') || t.includes('atendente virtual') || t.includes('assistente de atendimento') ||
+    t.includes('atendimento automático') || t.includes('atendimento automatico') ||
+    t.includes('atendimento está temporariamente') || t.includes('atendimento esta temporariamente') ||
+    t.includes('estamos com alta demanda') || t.includes('estamos ausentes no momento') ||
     t.includes('retornaremos assim que possível') || t.includes('retornaremos assim que possivel') ||
     t.includes('entraremos em contato assim que possível') || t.includes('não estamos disponíveis no momento') ||
     t.includes('nosso horário de funcionamento') || t.includes('nosso horário de atendimento') ||
     t.includes('farei seu atendimento em alguns minutos') || t.includes('acabei de notificar nossa equipe') ||
     t.includes('trabalhamos com:') || t.includes('para agilizar seu orçamento') ||
-    t.includes('apps.apple.com') || t.includes('play.google.com') || t.includes('utilize nosso app')
+    t.includes('para agilizar seu pedido') || t.includes('forma de pagamento:') ||
+    t.includes('pedidos favor acessar') || t.includes('acesse nosso cardápio') || t.includes('acesse nosso cardapio') ||
+    t.includes('qual é a ocasião') || t.includes('qual e a ocasiao') || t.includes('sua mensagem chegou para mim como indisponível') ||
+    t.includes('apps.apple.com') || t.includes('play.google.com') || t.includes('utilize nosso app') ||
+    (rawText.length > 260 && (t.includes('horário') || t.includes('horario') || t.includes('endereço') || t.includes('endereco') || t.includes('self service') || t.includes('retirada no balcão')))
   );
   if (isAutoWelcomeOrBot && !t.includes('pode explicar') && !t.includes('como funciona')) {
     return { intent: hasEmojiMenu || hasNumberedList || t.includes('assistente virtual') ? 'active_chatbot_menu' : 'passive_auto_welcome', lastQuestionType, leadIntel, stateFlags, rawText, t };
@@ -508,7 +517,10 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
     t.includes('não tenho tempo') || t.includes('nao tenho tempo') || t.includes('estou sem tempo') ||
     t.includes('to sem tempo') || t.includes('tô sem tempo') || t.includes('por agora não dá') ||
     t.includes('por agora nao da') || t.includes('agora não dá') || t.includes('agora nao da') ||
-    t.includes('correria agora') || t.includes('mais pra frente') || t.includes('outro momento')
+    t.includes('correria agora') || t.includes('muito corrido') || t.includes('dia corrido') ||
+    t.includes('amanhã conversamos') || t.includes('amanha conversamos') || t.includes('falamos amanhã') || t.includes('falamos amanha') ||
+    t.includes('depois conversamos') || t.includes('mais tarde conversamos') || t.includes('estou ocupado') || t.includes('tô ocupado') || t.includes('to ocupado') ||
+    t.includes('mais pra frente') || t.includes('outro momento')
   ) {
     return { intent: 'objection_no_time', lastQuestionType, leadIntel, stateFlags, rawText, t };
   }
@@ -1516,10 +1528,27 @@ export async function processSalesAgentTurn({
     return { reply, intent, action: 'continue' };
   }
 
+  // PROTEÇÃO CONTRA RESPOSTAS SEM SENTIDO:
+  // Se a mensagem do cliente não casou com nenhuma intenção comercial conhecida (neutral_reply):
+  // - Só faz a pergunta de identificação na 1ª resposta se for uma saudação ou resposta curta natural;
+  // - Se já perguntamos pelo responsável ou já enviamos link/explicação, NÃO repete script nem chuta — pausa silenciosamente para humano!
+  if (intent === 'neutral_reply') {
+    const isSimpleGreetingOrAck = /^(?:oi+|ol[aá]+|opa|e\s*a[ií]|bom\s+dia|boa\s+tarde|boa\s+noite|tudo\s+bem|tudo\s+sim|tudo\s+[oó]timo|ol[aá],?\s+como\s+posso\s+ajudar|como\s+posso\s+ajudar|como\s+podemos\s+(?:ajudar|ser\s+[uú]til)|pois\s+n[aã]o|pode\s+falar|diga|fala|sim|ok|blz|beleza)[\s!?.]*$/i.test(t);
+    if (stateFlags.hasAskedResponsible || stateFlags.hasSentDemoLink || stateFlags.hasExplainedService || !isSimpleGreetingOrAck) {
+      syncLeadCrmFields(lead, {
+        pausarBot: true,
+        proximaAcao: 'Mensagem fora do roteiro — verificar manualmente para responder com precisão',
+        _botReplyDeterministic: true
+      }, message, '');
+      return { reply: '[SILENT_PAUSE_HUMAN]', intent: 'ambiguous_human_review', action: 'silent_pause' };
+    }
+  }
+
   // ETAPA 2: Primeira resposta positiva à abordagem inicial -> Identificar se fala com o responsável (Seção 5: OBRIGATÓRIO antes de apresentar proposta!)
   if (!stateFlags.hasConfirmedResponsible && !stateFlags.hasAskedResponsible) {
     const reply = `Perfeito! Prazer, aqui é da ALPHA VORTEX. Você é quem cuida dessa parte comercial ou da administração da ${empresa}?`;
     syncLeadCrmFields(lead, {
+      perguntouResponsavel: true,
       etapaFunil: 'IDENTIFICACAO_DECISOR',
       proximaAcao: 'Confirmar se o interlocutor é o responsável pelo negócio',
       _botReplyDeterministic: true
