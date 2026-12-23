@@ -44,7 +44,7 @@ export default function LeadScannerAnalysis({ setActiveTab }) {
       const token = localStorage.getItem('sdr_jwt_token') || localStorage.getItem('token');
       const authHeaders = token ? { 'Authorization': `Bearer ${token}` } : {};
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 65000); // 65s timeout para absorver cold starts do Render
+      const timeoutId = setTimeout(() => controller.abort(), 240000); // 4 min para buscas grandes no Google Maps sem cortar antes do retorno
       const res = await fetch(`/api/scrape?query=${encodeURIComponent(nicho)}&location=${encodeURIComponent(cidade)}&limit=${limite}&onlyWithoutSite=${onlyWithoutSite}`, {
         headers: authHeaders,
         signal: controller.signal
