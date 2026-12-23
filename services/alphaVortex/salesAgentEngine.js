@@ -258,6 +258,9 @@ export function resolveDemoLinkForLead(lead = {}, config = {}) {
   if (/imobiliária|imobiliaria|imóveis|imoveis|corretor|construtora/.test(ctx)) {
     return pick('imobiliaria', 'imobiliária') || pick('geral', 'modelo');
   }
+  if (/energia\s*solar|fotovoltaic|placa\s*solar|painel\s*solar|usina\s*solar|\bsolar\b/.test(ctx)) {
+    return pick('energia_solar', 'energia solar') || pick('geral', 'modelo');
+  }
 
   return pick('geral', 'nosso portfólio');
 }

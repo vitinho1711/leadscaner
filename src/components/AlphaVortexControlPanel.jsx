@@ -1194,6 +1194,7 @@ export default function AlphaVortexControlPanel() {
                   { key: 'clinica', label: '🏥 Clínica / Estética' },
                   { key: 'academia', label: '🏋️ Academia / Studio' },
                   { key: 'imobiliaria', label: '🏠 Imobiliária' },
+                  { key: 'energia_solar', label: '☀️ Energia Solar' },
                   { key: 'geral', label: '🌐 Modelo Geral (Fallback)' }
                 ].map(item => (
                   <div key={item.key}>
