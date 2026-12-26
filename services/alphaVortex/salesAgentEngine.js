@@ -270,7 +270,7 @@ export function detectLastAgentQuestionType(lastAssistantMsg = '') {
   if (!a) return 'none';
   if (a.includes('horários livres') || a.includes('opções disponíveis') || (a.includes('1)') && a.includes('2)'))) return 'suggested_calendar_slots';
   if (a.includes('15 a 20 minutos') || a.includes('10 a 15 minutos') || a.includes('disponibilidade em algum momento desta semana') || a.includes('qual horário seria melhor')) return 'offered_meeting';
-  if (a.includes('cardápio já pronto como exemplo') || a.includes('cardapio ja pronto como exemplo') || a.includes('modelo já pronto') || a.includes('modelo ja pronto') || a.includes('mostrar um cardápio') || a.includes('mostrar um modelo') || a.includes('mandar um cardápio') || a.includes('mandar um modelo')) return 'asked_to_show_demo';
+  if (a.includes('cardápio já pronto como exemplo') || a.includes('cardapio ja pronto como exemplo') || a.includes('modelo já pronto') || a.includes('modelo ja pronto') || a.includes('mostrar um cardápio') || a.includes('mostrar um modelo') || a.includes('mandar um cardápio') || a.includes('mandar um modelo') || a.includes('posso te enviar esse modelo') || a.includes('posso enviar esse modelo') || a.includes('posso te mandar esse modelo')) return 'asked_to_show_demo';
   if (a.includes('prévia visual') || a.includes('previa visual') || a.includes('prévia gratuita') || a.includes('previa gratuita') || a.includes('prévia personalizada') || a.includes('gostaria de ver') || a.includes('posso montar?') || a.includes('posso preparar para você ver')) return 'offered_free_preview';
   if (a.includes('existe alguém responsável') || a.includes('existe alguem responsavel') || a.includes('alguém adequado para conversar') || a.includes('alguem adequado para conversar')) return 'asked_for_another_responsible';
   if (a.includes('quem cuida dessa parte') || a.includes('administração da') || a.includes('pessoa responsável por avaliar')) return 'asked_if_responsible';
@@ -372,13 +372,16 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
     return { intent: hasEmojiMenu || hasNumberedList || t.includes('assistente virtual') ? 'active_chatbot_menu' : 'passive_auto_welcome', lastQuestionType, leadIntel, stateFlags, rawText, t };
   }
 
-  // 5. Responsável ausente / recado anotado pela recepção -> silêncio total!
+  // 5. Responsável ausente / mensagem encaminhada para equipe ou responsável -> silêncio total!
   const isResponsibleAbsent = (
     (lastQuestionType === 'asked_for_another_responsible' && /\b(n[aã]o|nao|nesse\s+momento\s+n[aã]o|no\s+momento\s+n[aã]o|agora\s+n[aã]o|n[aã]o\s+(?:est[aá]|t[aá]|tem|h[aá])|ningu[eé]m)\b/i.test(t)) ||
     /\b(respons[aá]vel|don[oa]|propriet[aá]ri[oa]|gerente|s[oó]ci[oa]|gestor(?:a)?|diretor(?:a)?|chefe|patr[aã]o|patroa)\b.{0,45}\b(n[aã]o\s+se\s+encontra|n[aã]o\s+(?:est[aá]|t[aá])|saiu|viajou|viajando|f[eé]rias|em\s+reuni[aã]o|em\s+atendimento|atendendo|ocupad[oa]|indispon[ií]vel|ausente|n[aã]o\s+veio|chega\s+mais\s+tarde|s[oó]\s+amanh[aã])/i.test(t) ||
     /\b(n[aã]o\s+se\s+encontra|n[aã]o\s+(?:est[aá]|t[aá])\s+(?:no\s+momento|aqui|presente|na\s+loja|na\s+empresa))/i.test(t) ||
-    (/\b(?:passando|passar|repassando|repassar|encaminhando|mostrar|falar\s+com)\s+(?:pro|para\s+o|pra|para\s+a)?\s*(?:meu\s+|minha\s+)?(?:chefe|dono|dona|gerente|respons[aá]vel|s[oó]ci[oa])/i.test(t) && !t.includes('número') && !t.includes('numero') && !t.includes('contato')) ||
-    t.includes('assim que chegar') || t.includes('passo sua msg') || t.includes('passo sua mensagem') ||
+    (/\b(?:passando|passar|repassando|repassar|encaminhando|encaminhei|mostrar|falar\s+com)\s+(?:sua\s+mensagem\s+)?(?:pro|para\s+o|pra|para\s+a)?\s*(?:meu\s+|minha\s+)?(?:chefe|dono|dona|gerente|respons[aá]vel|s[oó]ci[oa]|equipe|loja|setor|administra[çc][aã]o)/i.test(t) && !t.includes('número') && !t.includes('numero') && !t.includes('contato')) ||
+    t.includes('já encaminhei') || t.includes('ja encaminhei') ||
+    t.includes('encaminhei sua mensagem') || t.includes('encaminhei a mensagem') ||
+    t.includes('dará continuidade ao atendimento') || t.includes('dara continuidade ao atendimento') ||
+    t.includes('vai dar continuidade') || t.includes('assim que chegar') || t.includes('passo sua msg') || t.includes('passo sua mensagem') ||
     t.includes('vou passar sua msg') || t.includes('vou passar sua mensagem') || t.includes('vou repassar') ||
     t.includes('deixo o recado') || t.includes('vou deixar o recado') || t.includes('anotei seu recado')
   );
@@ -394,6 +397,16 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
     return { intent: 'passing_boss_contact', lastQuestionType, leadIntel, stateFlags, rawText, t };
   }
 
+  // 6.5. Se a pessoa diz explicitamente "Não sou o/a responsável / sou apenas atendente" (ANTES da checagem de ferramenta!)
+  if (
+    (lastQuestionType === 'asked_if_responsible' && /^(n[aã]o|nao)\b/i.test(t) && !t.includes('interesse')) ||
+    /n[aã]o\s+sou\s+[oa]?\s*respons[aá]vel/i.test(t) ||
+    t.includes('sou apenas atendente') || t.includes('sou da recepção') || t.includes('sou da recepcao') ||
+    t.includes('sou funcionári') || t.includes('sou funcionari')
+  ) {
+    return { intent: 'not_responsible_gatekeeper', lastQuestionType, leadIntel, stateFlags, rawText, t };
+  }
+
   // 7. INTELIGÊNCIA CONTEXTUAL CRÍTICA (Seção 13):
   // Se a última pergunta foi "Vocês possuem site/catálogo/sistema?" e o lead responde "Não, fazemos tudo por aqui mesmo" -> NÃO É RECUSA! É DOR IDENTIFICADA!
   const isAnsweringToolQuestionNegatively =
@@ -403,15 +416,6 @@ export function analyzeConversationContext({ message = '', history = [], lead = 
 
   if (isAnsweringToolQuestionNegatively) {
     return { intent: 'no_tool_manual_whatsapp', lastQuestionType, leadIntel, stateFlags, rawText, t };
-  }
-
-  // 8. Se a última pergunta foi "Você é o responsável?" e a pessoa diz "Não, sou atendente / recepção"
-  if (
-    (lastQuestionType === 'asked_if_responsible' && /^(n[aã]o|nao)\b/i.test(t) && !t.includes('interesse')) ||
-    t.includes('não sou o responsável') || t.includes('nao sou o responsavel') ||
-    t.includes('sou apenas atendente') || t.includes('sou da recepção') || t.includes('sou funcionári') || t.includes('sou funcionari')
-  ) {
-    return { intent: 'not_responsible_gatekeeper', lastQuestionType, leadIntel, stateFlags, rawText, t };
   }
 
   // 9. Pedido de apresentação / proposta / portfólio (Seção 11 — mesmo se vier junto com "por agora não dá" ou "nap tenho interesse mas manda")
